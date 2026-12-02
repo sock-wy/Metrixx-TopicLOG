@@ -681,6 +681,9 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json({"ok": True})
                 if _mp4_busy.get("mkr:" + d.name):
                     raise ValueError("This video is still working. Wait for the current step to finish.")
+                if action == "delete":
+                    shutil.rmtree(d)
+                    return self._json({"ok": True})
                 if action == "script":
                     segs = [{"shot": str(x.get("shot")), "text": str(x.get("text") or "").strip()} for x in body.get("segments") or [] if str(x.get("text") or "").strip()]
                     if not segs:

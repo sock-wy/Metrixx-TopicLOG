@@ -1,5 +1,6 @@
-// Generating MP4 tab (desktop app, Apps section): MP3 + script -> scene images -> review -> Shotstack -> MP4.
-// Talks to the local server under /api/mp4/. Each video is a folder in Topic Log Data/episodes/.
+// Generating MP4 tab (Apps): one New video form with three sources, one Videos list.
+// Charts (episode or MP3 + script -> scene images) use /api/mp4/ and Topic Log Data/episodes;
+// pages (HTML / PDF, or MP3 shown over a page) use the MP4 Maker in maker.js (/api/mkr/) and Topic Log Data/videos.
 (function () {
   const root = document.getElementById('dash-root');
   const tabs = root && root.querySelector('.tl-tabs');
@@ -21,7 +22,7 @@
   };
   const STEPS = [['align', 'Word timings'], ['plan', 'Scene plan'], ['data', 'Prices & checks'], ['charts', 'Scene images'],
                  ['upload', 'Upload'], ['timeline', 'Timeline'], ['render', 'Render']];
-  const STATUS = { queued: 'Queued', running: 'Working…', review: 'Ready to review', rendering: 'Rendering…', done: 'Done', error: 'Stopped' };
+  const STATUS = { queued: 'Queued', running: 'Working…', review: 'Ready to review', rendering: 'Rendering…', done: 'Done', error: 'Stopped', new: 'New', capturing: 'Capturing…', writing: 'Writing…' };
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
   // ---------------------------------------------------------------- tab + page
@@ -39,52 +40,105 @@
   tab.addEventListener('click', show);
   tabs.addEventListener('click', (e) => { const b = e.target.closest('.tl-tab'); if (b && b !== tab) { page.hidden = true; tab.setAttribute('aria-selected', 'false'); } });
 
-  // ---------------------------------------------------------------- new video
+  // ---------------------------------------------------------------- new video (one form, three sources)
+  const srcSel = h('select', { 'aria-label': 'Source' },
+    h('option', { value: 'episode' }, 'MYCAST episode (script + audio) → chart scenes'),
+    h('option', { value: 'mp3' }, 'MP3 + script → chart scenes, or over a page / PDF'),
+    h('option', { value: 'page' }, 'HTML page or PDF → Claude narrates it'));
   const epSel = h('select', { 'aria-label': 'Episode with audio' });
   const mp3In = h('input', { type: 'file', accept: '.mp3,audio/mpeg', 'aria-label': 'MP3 file' });
   const mdIn = h('input', { type: 'file', accept: '.md,.txt,text/plain,text/markdown', 'aria-label': 'Script file' });
+  const visIn = h('input', { type: 'file', accept: '.html,.htm,.pdf', 'aria-label': 'Page or PDF to show' });
+  const pageIn = h('input', { type: 'file', accept: '.html,.htm,.pdf', 'aria-label': 'HTML page or PDF' });
+  const titleIn = h('input', { class: 'ep-input', placeholder: 'Title (optional)', 'aria-label': 'Title' });
+  const minIn = h('input', { type: 'number', value: '3', min: '0.5', max: '10', step: '0.5', style: 'width:5rem', 'aria-label': 'Minutes' });
+  const webIn = h('input', { type: 'checkbox', checked: true });
+  const notesIn = h('input', { class: 'ep-input', placeholder: 'Angle (optional), e.g. "focus on AI stocks and the Fed"', 'aria-label': 'Angle for Claude' });
+  const ownIn = h('textarea', { rows: '4', class: 'mkr-ta', placeholder: 'Optional: paste your own narration; Claude only splits it across the images.' });
   const msg = h('span', { class: 'tl-note' });
   const keysLine = h('p', { class: 'tl-note' });
   const read = (f, how) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r[how](f); });
-  async function start(body) {
-    msg.textContent = 'Starting…';
-    try { const r = await api('start', body); cur = r.job; msg.textContent = ''; await refresh(); } catch (e) { msg.textContent = e.message; }
-  }
-  const fromEp = h('button', { class: 'btn primary', type: 'button', onclick: () => epSel.value ? start({ episode: epSel.value }) : (msg.textContent = 'No episode with audio yet.') }, 'Generate');
-  const fromFiles = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-    const a = mp3In.files[0], s = mdIn.files[0];
-    if (!a || !s) { msg.textContent = 'Choose both the MP3 and the script.'; return; }
-    start({ audio_b64: await read(a, 'readAsDataURL'), audio_name: a.name, script: await read(s, 'readAsText'), script_name: s.name });
-  } }, 'Generate');
+  const b64 = async (f) => ({ name: f.name, b64: String(await read(f, 'readAsDataURL')).split(',')[1] });
+  const rows = {
+    episode: h('div', null, h('div', { class: 'mp4-row' }, h('b', null, 'Episode'), epSel)),
+    mp3: h('div', null,
+      h('div', { class: 'mp4-row' }, h('b', null, 'MP3'), mp3In, h('b', null, 'Script'), mdIn),
+      h('div', { class: 'mp4-row' }, h('b', null, 'Show instead'), visIn, h('span', { class: 'tl-note' }, 'optional HTML / PDF on screen; leave empty for chart scenes'))),
+    page: h('div', null,
+      h('div', { class: 'mp4-row' }, h('b', null, 'File'), pageIn),
+      h('div', { class: 'mp4-row' }, h('b', null, 'Length'), h('label', null, minIn, ' minutes'), h('label', null, webIn, ' Claude may search the web for today\'s context')),
+      h('div', { class: 'mp4-row' }, h('b', null, 'Angle'), notesIn),
+      h('details', { class: 'mkr-own' }, h('summary', null, 'Use my own script instead'), ownIn)),
+  };
+  const HELP = {
+    episode: 'Approved MYCAST script + its MP3 → word timings → Claude plans scenes → prices and number checks → chart images → you review → Shotstack.',
+    mp3: 'Your MP3 + the script it reads. Without a page: chart scenes, as for an episode. With an HTML page or PDF: its screenshots are shown, timed to the recording.',
+    page: 'Screenshots of every tab / page → Claude writes the narration → you edit it → Jim\'s voice → captions → Shotstack.',
+  };
+  const help = h('p', { class: 'tl-note' });
+  function srcChanged() { for (const [k, el] of Object.entries(rows)) el.hidden = k !== srcSel.value; help.textContent = HELP[srcSel.value] + ' Nothing is paid for until you render.'; }
+  srcSel.addEventListener('change', srcChanged);
+  const go = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    msg.textContent = 'Starting…'; go.disabled = true;
+    try {
+      const src = srcSel.value;
+      if (src === 'episode') {
+        if (!epSel.value) throw new Error('No episode with audio yet.');
+        cur = 'c:' + (await api('start', { episode: epSel.value })).job;
+      } else if (src === 'mp3') {
+        const a = mp3In.files[0], sf = mdIn.files[0], v = visIn.files[0];
+        if (!a || !sf) throw new Error('Choose both the MP3 and the script.');
+        const script = await read(sf, 'readAsText');
+        if (v && window.TLMaker) cur = 'n:' + (await window.TLMaker.start({ main: await b64(a), script, visual: await b64(v), title: titleIn.value })).id;
+        else cur = 'c:' + (await api('start', { audio_b64: await read(a, 'readAsDataURL'), audio_name: a.name, script, script_name: sf.name })).job;
+      } else {
+        const f = pageIn.files[0];
+        if (!f) throw new Error('Choose an HTML page or a PDF.');
+        cur = 'n:' + (await window.TLMaker.start({ main: await b64(f), title: titleIn.value, minutes: +minIn.value || 3, notes: notesIn.value, web: webIn.checked, script: ownIn.value })).id;
+      }
+      msg.textContent = '';
+      await refresh();
+    } catch (e) { msg.textContent = e.message; }
+    go.disabled = false;
+  } }, 'Start');
   const newCard = h('div', { class: 'tl-card' },
-    h('h3', null, 'Generating MP4'),
-    h('p', { class: 'tl-note' }, 'MP3 + script → word timings (ElevenLabs) → scene plan (Claude) → prices and number checks → scene images (ApexCharts / DXcharts) → you review → Shotstack renders the MP4. Each video gets its own folder in Topic Log Data/episodes.'),
+    h('h3', null, 'New video'),
     keysLine,
-    h('div', { class: 'mp4-row' }, h('b', null, 'From an episode'), epSel, fromEp),
-    h('div', { class: 'mp4-row' }, h('b', null, 'From files'), h('label', null, 'MP3 ', mp3In), h('label', null, 'Script ', mdIn), fromFiles),
-    msg);
+    h('div', { class: 'mp4-row' }, h('b', null, 'Source'), srcSel),
+    help, rows.episode, rows.mp3, rows.page,
+    h('div', { class: 'mp4-row' }, h('b', null, 'Title'), titleIn),
+    h('div', { class: 'mp4-row' }, go, msg));
+  srcChanged();
   const list = h('div', { class: 'mp4-list' });
   const detail = h('div', { class: 'mp4-detail' });
   page.append(newCard, h('div', { class: 'mp4-grid' }, h('div', { class: 'tl-card' }, h('h3', null, 'Videos'), list), detail));
 
   // ---------------------------------------------------------------- data
+  let narrated = [];
+  const KIND = { html: 'Page', pdf: 'PDF', mp3: 'MP3 + page' };
   async function refresh() {
     try { data = await api('jobs'); } catch (e) { put(list, h('p', { class: 'tl-note' }, e.message)); return; }
+    try { narrated = window.TLMaker ? (await window.TLMaker.list()) : []; } catch (e) { narrated = []; }
     const k = data.keys;
-    put(keysLine, `Keys: Anthropic ${k.anthropic ? '✓' : '✗'} · ElevenLabs ${k.elevenlabs ? '✓' : '✗'} · Shotstack ${k.shotstack ? '✓ (' + (k.shotstack_env === 'v1' ? 'production' : 'stage, watermarked') + ')' : '✗'} · prices from ${k.prices}. Set keys with Episode keys… and Data keys… in the app bar.`);
+    put(keysLine, `Keys: Anthropic ${k.anthropic ? '✓' : '✗'} · ElevenLabs ${k.elevenlabs ? '✓' : '✗'} · Shotstack ${k.shotstack ? '✓ (' + (k.shotstack_env === 'v1' ? 'production' : 'stage, watermarked') + ')' : '✗'} · prices from ${k.prices}. Set keys with Episode keys… and Data keys… in the app bar. Videos are saved in Topic Log Data/episodes (charts) and Topic Log Data/videos (pages).`);
     const keep = epSel.value;
     put(epSel, data.episodes.length ? data.episodes.map((e) => h('option', { value: e.id }, `${e.date || ''} · ${e.topic || e.title || e.id}`)) : h('option', { value: '' }, 'No episode with audio yet'));
     if (keep) epSel.value = keep;
-    if (!cur && data.jobs.length) cur = data.jobs[0].folder;
-    put(list, data.jobs.length ? data.jobs.map((j) => h('button', { type: 'button', class: 'mp4-item' + (j.folder === cur ? ' on' : ''), onclick: () => { cur = j.folder; draw(); } },
-      h('b', null, j.title || j.folder), h('span', null, `${j.folder} · ${STATUS[j.status] || j.status}`))) : h('p', { class: 'tl-note' }, 'No videos yet.'));
+    const all = [...data.jobs.map((j) => ({ key: 'c:' + j.folder, sort: j.folder, title: j.title || j.folder, sub: `Charts · ${STATUS[j.status] || j.status}` })),
+      ...narrated.map((j) => ({ key: 'n:' + j.id, sort: j.id, title: j.title || j.id, sub: `${KIND[j.mode] || j.mode} · ${j.busy ? 'Working…' : (STATUS[j.status] || j.status)}` }))]
+      .sort((a, b) => (a.sort < b.sort ? 1 : -1));
+    if (!cur || !all.some((x) => x.key === cur)) cur = all.length ? all[0].key : null;
+    put(list, all.length ? all.map((x) => h('button', { type: 'button', class: 'mp4-item' + (x.key === cur ? ' on' : ''), onclick: () => { cur = x.key; refresh(); } },
+      h('b', null, x.title), h('span', null, x.sub))) : h('p', { class: 'tl-note' }, 'No videos yet.'));
     draw();
     clearTimeout(timer);
     if (!page.hidden && data.jobs.some((j) => ['queued', 'running', 'rendering'].includes(j.status))) timer = setTimeout(refresh, 3000);
   }
 
   function draw() {
-    const j = data && data.jobs.find((x) => x.folder === cur);
+    if (cur && cur.startsWith('n:')) { if (window.TLMaker) window.TLMaker.draw(detail, cur.slice(2), refresh); return; }
+    if (window.TLMaker) window.TLMaker.stop();
+    const j = data && cur && data.jobs.find((x) => 'c:' + x.folder === cur);
     if (!j) { put(detail); return; }
     const file = (p) => `/api/mp4/file/${encodeURIComponent(j.folder)}/${p}`;
     const steps = h('ol', { class: 'mp4-steps' }, STEPS.map(([k, label]) => {

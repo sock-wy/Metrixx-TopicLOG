@@ -84,9 +84,7 @@
 .sc-log { max-height: 240px; overflow: auto; font-size: 12px; background: var(--panel-2, rgba(127,127,127,.08)); padding: 10px; border-radius: 8px; white-space: pre-wrap; }
 .sc-form .sc-inline:last-child { grid-column: 1 / -1; }
 /* Generating MP4 > From a page, PDF or MP3 (MP4 Maker) */
-#dash-root .mkr { margin-top: var(--cds-gap-md, 16px); }
-#dash-root .mkr-tag { font-size: var(--cds-font-size-caption); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--color-fg-muted); border: 1px solid var(--color-border-line); border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: middle; }
-#dash-root .mkr textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--color-border-line); border-radius: 8px; background: transparent; color: var(--color-fg); resize: vertical; margin-top: 8px; }
+#dash-root .mkr-ta, #dash-root .mkr-seg textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--color-border-line); border-radius: 8px; background: transparent; color: var(--color-fg); resize: vertical; margin-top: 8px; }
 #dash-root .mkr-own summary { cursor: pointer; color: var(--color-fg-muted); margin-top: 10px; }
 #dash-root .mkr-log { font: 12.5px ui-monospace, Consolas, monospace; background: rgba(127,127,127,.1); border-radius: 8px; padding: 10px; max-height: 160px; overflow: auto; white-space: pre-wrap; margin: 10px 0; }
 #dash-root .mkr-seg { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 12px; padding: 12px 0; border-top: 1px solid var(--color-border-line); }
