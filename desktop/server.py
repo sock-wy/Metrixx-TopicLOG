@@ -429,6 +429,12 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=str(WEB), **k)
 
+    def end_headers(self):
+        # page files (html / js / css): always re-check, so an update shows without a hard refresh
+        if self.command in ("GET", "HEAD") and self.path.split("?")[0].rsplit(".", 1)[-1] in ("html", "js", "css", "/") or self.path.split("?")[0] == "/":
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def log_message(self, *a):
         pass
 
