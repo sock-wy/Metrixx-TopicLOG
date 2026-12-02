@@ -65,9 +65,10 @@ PyInstaller.__main__.run([
     "--add-data", f"{STAGE / 'dashboard' / 'catalysts.yaml'}{sep}dashboard",
     *[a for m in ("server", "episode", "supercast", "playwright.sync_api", "dashboard.daily", "dashboard.pipeline", "dashboard.sources", "dashboard.symbols", "dashboard.registry",
                   "dashboard.archive", "dashboard.briefing", "dashboard.digest", "dashboard.rankhist", "dashboard.report", "dashboard.providers",
-                  "mp4gen", "mp4gen.pipeline", "mp4gen.align", "mp4gen.plan", "mp4gen.data", "mp4gen.charts", "mp4gen.timeline", "mp4gen.render", "mp4gen.util",
+                  "mp4gen", "mp4gen.pipeline", "mp4gen.align", "mp4gen.plan", "mp4gen.data", "mp4gen.charts", "mp4gen.timeline", "mp4gen.render", "mp4gen.util", "mp4gen.maker", "mutagen.mp3",
                   "scoring.scoring", "yaml", "webview", "openpyxl", "reportlab")
       for a in ("--hidden-import", m)],
+    "--collect-all", "pymupdf",  # MP4 Maker: PDF pages to images
     "--collect-data", "tzdata",
     "--collect-all", "playwright",  # Supercast upload drives the installed Edge / Chrome (no browser download)
     "--collect-submodules", "reportlab", "--collect-data", "reportlab",

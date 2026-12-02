@@ -5,7 +5,7 @@ ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 TOPICLOG_SERVER=1 TOPICLOG
 RUN apt-get update && apt-get install -y --no-install-recommends rclone tzdata && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt pyyaml openpyxl reportlab pillow playwright==1.47.0 tzdata
+RUN pip install --no-cache-dir -r /tmp/requirements.txt pyyaml openpyxl reportlab pillow playwright==1.47.0 tzdata pymupdf mutagen
 COPY . /src
 RUN python /src/desktop/server_bundle.py /src /app && rm -rf /src
 EXPOSE 8765

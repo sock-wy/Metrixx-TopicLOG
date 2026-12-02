@@ -65,7 +65,7 @@ MAX_SLOTS, MIN_GAP_MIN = 6, 30
 DEFAULT_SETTINGS = {"adanos_key": "", "schedule": DEFAULT_SCHEDULE, "weekdays_only": False, "schedule_set_at": None}
 INTERVAL_V = 4  # v4: the schedule replaces the interval menu; older settings move to the default schedule once
 
-VERSION = "1.3"
+VERSION = "1.4"
 
 DATA.mkdir(parents=True, exist_ok=True)
 _ver = SUP / "version"
@@ -92,6 +92,10 @@ try:
     from mp4gen import util as mp4util  # noqa: E402
 except Exception:  # an older bundle without the package
     mp4 = mp4util = None
+try:
+    from mp4gen import maker as mkr  # noqa: E402  (MP4 Maker: HTML / PDF / MP3 + script -> narrated MP4)
+except Exception:
+    mkr = None
 _mp4_busy = {}
 import supercast as sc  # noqa: E402  (Supercast: check what is not uploaded; upload through a browser window)
 episode.init(SUP, DATA, APP, EXE_DIR)
@@ -592,6 +596,122 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": str(e)}, 400)
         return self._json({"error": "unknown"}, 404)
 
+    # ---------------------------------------------------------------- MP4 Maker (Source: HTML / PDF / MP3)
+    def _mkr_dir(self, jid):
+        jid = pathlib.Path(str(jid or "")).name
+        d = (out_dir("videos") / jid).resolve()
+        if not jid or out_dir("videos").resolve() not in d.parents or not (d / "job.json").exists():
+            raise ValueError("No such video")
+        return d
+
+    def _mkr_ready(self):
+        if mkr is None:
+            raise ValueError("MP4 Maker is not in this build")
+        mkr.configure(out_dir("videos"), self._mp4_keys)
+
+    def _mkr_get(self, rest):
+        try:
+            self._mkr_ready()
+            if rest == "jobs":
+                out = []
+                for d in sorted(out_dir("videos").iterdir(), reverse=True):
+                    st = mkr.rj(d / "job.json") if d.is_dir() else None
+                    if st:
+                        out.append({k: st.get(k) for k in ("id", "title", "mode", "status", "created", "video")} | {"busy": _mp4_busy.get("mkr:" + d.name, False)})
+                return self._json({"jobs": out[:60], "root": str(out_dir("videos"))})
+            if rest.startswith("job/"):
+                d = self._mkr_dir(rest.split("/")[1])
+                st = mkr.rj(d / "job.json")
+                st.update(busy=bool(_mp4_busy.get("mkr:" + d.name)), script=mkr.rj(d / "script.json"),
+                          shots=mkr.rj(d / "shots.json", []), timing=mkr.rj(d / "timing.json"))
+                st.pop("trace", None)
+                return self._json(st)
+            if rest.startswith("file/"):
+                _, jid, *path = rest.split("/")
+                d = self._mkr_dir(jid)
+                f = (d / "/".join(urllib.parse.unquote(x) for x in path)).resolve()
+                if d not in f.parents or not f.is_file():
+                    return self._json({"error": "no file"}, 404)
+                b = f.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", {".png": "image/png", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".json": "application/json",
+                                                  ".srt": "text/plain; charset=utf-8"}.get(f.suffix.lower(), "application/octet-stream"))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+                return None
+        except ValueError as e:
+            return self._json({"error": str(e)}, 404)
+        return self._json({"error": "unknown"}, 404)
+
+    def _mkr_post(self, rest, body):
+        import base64
+        import re as _re
+        try:
+            self._mkr_ready()
+            safe = lambda n: _re.sub(r"[^A-Za-z0-9._-]+", "_", str(n))[-80:] or "file"
+            if rest == "new":
+                main = body.get("main") or {}
+                ext = pathlib.Path(str(main.get("name") or "")).suffix.lower()
+                if ext not in (".html", ".htm", ".pdf", ".mp3"):
+                    raise ValueError("Choose an .html, .pdf or .mp3 file.")
+                script = str(body.get("script") or "")
+                if ext == ".mp3" and len(script.strip()) < 40:
+                    raise ValueError("MP3 needs the script it reads (paste it or choose the .md/.txt).")
+                mode = "mp3" if ext == ".mp3" else ("pdf" if ext == ".pdf" else "html")
+                title = (str(body.get("title") or "").strip() or pathlib.Path(main["name"]).stem)[:80]
+                d = mkr.new_job(title, mode, title)
+                (d / "source" / safe(main["name"])).write_bytes(base64.b64decode(str(main.get("b64") or "").split(",")[-1]))
+                if script.strip():
+                    (d / "source" / "script.txt").write_text(script, encoding="utf-8")
+                vis = body.get("visual") or {}
+                vext = pathlib.Path(str(vis.get("name") or "")).suffix.lower()
+                if vis.get("b64") and vext in (".html", ".htm", ".pdf"):
+                    (d / "source" / ("visual" + vext)).write_bytes(base64.b64decode(str(vis["b64"]).split(",")[-1]))
+                minutes = min(10.0, max(0.5, float(body.get("minutes") or 3)))
+                self._mp4_run("mkr:" + d.name, lambda: mkr.prepare(d, minutes, str(body.get("notes") or ""), bool(body.get("web", True))))
+                return self._json({"id": d.name})
+            if rest.startswith("job/"):
+                _, jid, action = (rest.split("/") + ["", ""])[:3]
+                d = self._mkr_dir(jid)
+                if action == "open":
+                    st = mkr.rj(d / "job.json")
+                    reveal(d / st["video"] if body.get("what") == "video" and st.get("video") else d, inside=body.get("what") != "video")
+                    return self._json({"ok": True})
+                if _mp4_busy.get("mkr:" + d.name):
+                    raise ValueError("This video is still working. Wait for the current step to finish.")
+                if action == "script":
+                    segs = [{"shot": str(x.get("shot")), "text": str(x.get("text") or "").strip()} for x in body.get("segments") or [] if str(x.get("text") or "").strip()]
+                    if not segs:
+                        raise ValueError("The script is empty.")
+                    mkr.wj(d / "script.json", {"title": str(body.get("title") or ""), "segments": segs})
+                    mp3 = mkr.rj(d / "job.json").get("mode") == "mp3"
+                    for f in (("timing.json", "captions.json") if mp3 else ("words.json", "timing.json", "captions.json")):
+                        (d / f).unlink(missing_ok=True)
+                    mkr.log(d, f"script saved ({sum(len(x['text'].split()) for x in segs)} words)", status="review")
+                    return self._json({"ok": True})
+                if action == "rewrite":
+                    minutes, notes, web = float(body.get("minutes") or 3), str(body.get("notes") or ""), bool(body.get("web", True))
+
+                    def rw():
+                        try:
+                            mkr.log(d, "Claude is rewriting the script", status="writing")
+                            mkr.write_script(d, minutes, notes, web)
+                            mkr.log(d, "script ready", status="review")
+                        except Exception as e:
+                            mkr.log(d, "ERROR: " + str(e), status="error", error=str(e))
+                    self._mp4_run("mkr:" + d.name, rw)
+                    return self._json({"ok": True})
+                if action == "render":
+                    if not self._mp4_keys().get("shotstack_api_key"):
+                        raise ValueError("No Shotstack key: add it with Episode keys... in the app bar.")
+                    self._mp4_run("mkr:" + d.name, lambda: mkr.make_video(d))
+                    return self._json({"ok": True})
+        except (ValueError, KeyError, IndexError) as e:
+            return self._json({"error": str(e)}, 400)
+        return self._json({"error": "unknown"}, 404)
+
     def _ep_get(self, rest):
         try:
             if rest == "list":
@@ -691,6 +811,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self.path.startswith("/api/mp4/"):
             return self._mp4_get(self.path.split("?")[0][len("/api/mp4/"):])
+        if self.path.startswith("/api/mkr/"):
+            return self._mkr_get(self.path.split("?")[0][len("/api/mkr/"):])
         if self.path.startswith("/api/sc/"):
             if EDITION == "customer":
                 return self._json({"error": "not in this edition"}, 404)
@@ -727,6 +849,8 @@ class Handler(SimpleHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         if self.path.startswith("/api/mp4/"):
             return self._mp4_post(self.path[len("/api/mp4/"):], body)
+        if self.path.startswith("/api/mkr/"):
+            return self._mkr_post(self.path[len("/api/mkr/"):], body)
         if self.path.startswith("/api/sc/"):
             if EDITION == "customer":
                 return self._json({"error": "not in this edition"}, 404)

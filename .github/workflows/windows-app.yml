@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install build tools
-        run: python -m pip install --upgrade pip pyinstaller pyyaml pywebview tzdata openpyxl reportlab pillow playwright
+        run: python -m pip install --upgrade pip pyinstaller pyyaml pywebview tzdata openpyxl reportlab pillow playwright pymupdf mutagen
       - name: Build TopicLog.exe (no Adanos key inside)
         run: python desktop/windows/build_win.py
       - name: Self-test (a real pull without an Adanos key)
