@@ -61,14 +61,20 @@ def _ask(text, keys, extra=None):
     msgs = [{"role": "user", "content": "Transcript:\n\n" + text[:60000]}]
     if extra:
         msgs += extra
-    body = {"model": MODEL, "max_tokens": 800, "system": PROMPT, "messages": msgs}
+    body = {"model": MODEL, "max_tokens": 4000, "system": PROMPT, "messages": msgs}
     headers = {"Content-Type": "application/json", "x-api-key": keys["anthropic_api_key"], "anthropic-version": "2023-06-01"}
-    data = _post("https://api.anthropic.com/v1/messages", json.dumps(body).encode(), headers, 120)
-    out = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
-    m = re.search(r"\{.*\}", out, re.S)
-    if not m:
-        raise RuntimeError("Claude did not return the expected JSON. Try again.")
-    return json.loads(m.group(0)), out
+    last = ""
+    for _ in range(3):  # an answer without the JSON (rare) is simply asked again
+        data = _post("https://api.anthropic.com/v1/messages", json.dumps(body).encode(), headers, 120)
+        out = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+        m = re.search(r"\{.*\}", out, re.S)
+        if m:
+            try:
+                return json.loads(m.group(0)), out
+            except ValueError:
+                pass
+        last = f"stop: {data.get('stop_reason')}; got: {out[:120]!r}"
+    raise RuntimeError(f"Claude did not return the expected JSON ({last}). Try again.")
 
 
 def meta(text, keys):
