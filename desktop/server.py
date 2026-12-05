@@ -573,6 +573,7 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def _mp4_get(self, rest):
+        rest = urllib.parse.unquote(rest)  # folder names can hold spaces
         if mp4 is None:
             return self._json({"error": "Generating MP4 is not in this build"}, 404)
         if rest == "jobs":
@@ -605,6 +606,7 @@ class Handler(SimpleHTTPRequestHandler):
         return self._json({"error": "unknown"}, 404)
 
     def _mp4_post(self, rest, body):
+        rest = urllib.parse.unquote(rest)
         if mp4 is None:
             return self._json({"error": "Generating MP4 is not in this build"}, 404)
         keys = self._mp4_keys()

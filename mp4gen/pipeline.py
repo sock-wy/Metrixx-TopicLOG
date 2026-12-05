@@ -60,7 +60,10 @@ def create(root: pathlib.Path, script_raw: str, audio: bytes, name: str = "") ->
 def _rename(job: pathlib.Path, p: dict) -> pathlib.Path:
     if not job.name.startswith("pending_"):
         return job
-    base = f"{p.get('date') or dt.date.today().isoformat()}_{re.sub(r'[^A-Za-z0-9]', '', p.get('ticker') or 'EP')[:12]}"
+    day = str(p.get("date") or "")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):  # Claude may answer "undated (...)": keep folder names clean
+        day = dt.date.today().isoformat()
+    base = f"{day}_{re.sub(r'[^A-Za-z0-9]', '', p.get('ticker') or 'EP')[:12] or 'EP'}"
     new = job.parent / base
     k = 2
     while new.exists():
