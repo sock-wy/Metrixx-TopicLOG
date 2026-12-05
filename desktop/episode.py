@@ -438,6 +438,8 @@ def _publish_now(eid):
     with _lock:
         e = load(eid)
         e["publish"] = m
+        if "expected JSON" in str(e.get("error") or "") or "Anthropic key" in str(e.get("error") or ""):
+            e["error"] = None  # an earlier failed try at the publish info is fixed by this one
         save(e)
 
 
