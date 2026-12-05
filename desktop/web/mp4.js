@@ -41,10 +41,11 @@
   tabs.addEventListener('click', (e) => { const b = e.target.closest('.tl-tab'); if (b && b !== tab) { page.hidden = true; tab.setAttribute('aria-selected', 'false'); } });
 
   // ---------------------------------------------------------------- new video (one form, three sources)
-  const srcSel = h('select', { 'aria-label': 'Source' },
-    h('option', { value: 'episode' }, 'MYCAST episode (script + audio) → chart scenes'),
-    h('option', { value: 'mp3' }, 'MP3 + script → chart scenes, or over a page / PDF'),
-    h('option', { value: 'page' }, 'HTML page or PDF → Claude narrates it'));
+  // the three sources as one segmented control, like Episode → New episode
+  const SOURCES = { episode: 'MYCAST episode', mp3: 'MP3 + script', page: 'HTML page or PDF' };
+  const srcSel = { value: 'episode' };
+  const seg = h('div', { class: 'seg', role: 'tablist', 'aria-label': 'Source' });
+  for (const [k, label] of Object.entries(SOURCES)) seg.append(h('button', { type: 'button', 'data-k': k, 'aria-pressed': 'false', onclick: () => { srcSel.value = k; srcChanged(); } }, label));
   const epSel = h('select', { 'aria-label': 'Episode with audio' });
   const mp3In = h('input', { type: 'file', accept: '.mp3,audio/mpeg', 'aria-label': 'MP3 file' });
   const mdIn = h('input', { type: 'file', accept: '.md,.txt,text/plain,text/markdown', 'aria-label': 'Script file' });
@@ -71,13 +72,16 @@
       h('details', { class: 'mkr-own' }, h('summary', null, 'Use my own script instead'), ownIn)),
   };
   const HELP = {
-    episode: 'Approved MYCAST script + its MP3 → word timings → Claude plans scenes → prices and number checks → chart images → you review → Shotstack.',
-    mp3: 'Your MP3 + the script it reads. Without a page: chart scenes, as for an episode. With an HTML page or PDF: its screenshots are shown, timed to the recording.',
+    episode: 'An approved episode with audio (from the Episode tab, including uploaded MP3s) → Claude plans scenes → prices and checks → chart images → you review → Shotstack.',
+    mp3: 'Your MP3 + the script it reads. Without a page: chart scenes. With an HTML page or PDF: its screenshots, timed to the recording.',
     page: 'Screenshots of every tab / page → Claude writes the narration → you edit it → Jim\'s voice → captions → Shotstack.',
   };
   const help = h('p', { class: 'tl-note' });
-  function srcChanged() { for (const [k, el] of Object.entries(rows)) el.hidden = k !== srcSel.value; help.textContent = HELP[srcSel.value] + ' Nothing is paid for until you render.'; }
-  srcSel.addEventListener('change', srcChanged);
+  function srcChanged() {
+    seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === srcSel.value ? 'true' : 'false'));
+    for (const [k, el] of Object.entries(rows)) el.hidden = k !== srcSel.value;
+    help.textContent = HELP[srcSel.value] + ' Nothing is paid for until you render.';
+  }
   const go = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
     msg.textContent = 'Starting…'; go.disabled = true;
     try {
@@ -102,12 +106,11 @@
     go.disabled = false;
   } }, 'Start');
   const newCard = h('div', { class: 'tl-card' },
-    h('h3', null, 'New video'),
-    keysLine,
-    h('div', { class: 'mp4-row' }, h('b', null, 'Source'), srcSel),
+    h('div', { class: 'card-head' }, h('h3', null, 'New video'), seg),
     help, rows.episode, rows.mp3, rows.page,
     h('div', { class: 'mp4-row' }, h('b', null, 'Title'), titleIn),
-    h('div', { class: 'mp4-row' }, go, msg));
+    h('div', { class: 'mp4-row' }, go, msg),
+    h('details', { class: 'keys-note' }, h('summary', null, 'Keys and folders'), keysLine));
   srcChanged();
   const list = h('div', { class: 'mp4-list' });
   const detail = h('div', { class: 'mp4-detail' });
@@ -124,7 +127,7 @@
     const keep = epSel.value;
     put(epSel, data.episodes.length ? data.episodes.map((e) => h('option', { value: e.id }, `${e.date || ''} · ${e.topic || e.title || e.id}`)) : h('option', { value: '' }, 'No episode with audio yet'));
     if (keep) epSel.value = keep;
-    const all = [...data.jobs.map((j) => ({ key: 'c:' + j.folder, sort: j.folder, title: j.title || j.folder, sub: `Charts · ${STATUS[j.status] || j.status}` })),
+    const all = [...data.jobs.map((j) => ({ key: 'c:' + j.folder, sort: j.folder, title: j.title || j.folder, sub: `Charts · ${STATUS[j.status] || j.status}${j.publish && j.publish.title ? ' · ✓ publish' : ''}` })),
       ...narrated.map((j) => ({ key: 'n:' + j.id, sort: j.id, title: j.title || j.id, sub: `${KIND[j.mode] || j.mode} · ${j.busy ? 'Working…' : (STATUS[j.status] || j.status)}` }))]
       .sort((a, b) => (a.sort < b.sort ? 1 : -1));
     if (!cur || !all.some((x) => x.key === cur)) cur = all.length ? all[0].key : null;
@@ -168,6 +171,11 @@
       kids.push(h('video', { src: file(j.video), controls: true, class: 'mp4-video', preload: 'metadata' }),
         h('div', { class: 'mp4-row' }, h('button', { class: 'btn', type: 'button', onclick: () => api('open', { job: j.folder, what: 'video' }) }, 'Show MP4 in folder')));
     }
+    kids.push(h('section', { class: 'ep-step' }, h('h4', null, 'Publish'), window.TLPublish.box({
+      pub: j.publish, canWrite: true,
+      write: async () => (j.publish = (await api('publish', { job: j.folder })).publish),
+      save: async (f) => (j.publish = (await api('publish', { job: j.folder, save: true, ...f })).publish),
+    })));
     kids.push(h('div', { class: 'mp4-row' }, h('button', { class: 'btn', type: 'button', onclick: () => api('open', { job: j.folder, what: 'folder' }) }, 'Open folder')));
     put(detail, h('div', { class: 'tl-card' }, kids));
   }

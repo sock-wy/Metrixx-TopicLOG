@@ -110,6 +110,8 @@ def view(ep):
     out = dict(ep)
     out["busy"] = _busy.get(ep["id"])
     out["has_audio"] = bool(ep.get("audio")) and (_path(ep["id"]) / ep["audio"]["file"]).exists()
+    out["has_video"] = bool(ep.get("uploaded")) and ep["uploaded"]["kind"] == "video"
+    out.pop("transcript", None)
     return out
 
 
@@ -124,6 +126,8 @@ def listing():
         out.append({"id": ep["id"], "created": ep.get("created"), "date": ep.get("date"), "topic": ep.get("topic"),
                     "title": cur.get("title") or ep.get("topic"), "status": ep.get("status"), "busy": _busy.get(ep["id"]),
                     "versions": len(ep.get("versions", [])), "has_audio": bool(ep.get("audio")),
+                    "publish": {k: (ep.get("publish") or {}).get(k) for k in ("title", "description")},
+                    "source": "file" if ep.get("uploaded") else "own" if ep.get("own_script") else "claude",
                     "style": "own" if ep.get("own_script") else ep.get("style") or "market"})
     return out
 
@@ -419,7 +423,107 @@ def make_audio(eid):
                           "downloads": copied}
             e["status"], e["error"] = "audio", None
             save(e)
+        _publish_quiet(eid)  # title + description for Supercast come with every new MP3
     _run(eid, go)
+
+
+# ------------------------------------------------------------------ publish info (summary, title <= 25, description <= 40)
+def _publish_now(eid):
+    import publish
+    ep = load(eid)
+    v = ep["versions"][-1] if ep.get("versions") else {}
+    text = v.get("script") or ep.get("transcript") or ""
+    m = publish.meta(text, load_keys())
+    m["from"] = "transcript" if ep.get("transcript") and text == ep.get("transcript") else f"script v{v.get('n')}"
+    with _lock:
+        e = load(eid)
+        e["publish"] = m
+        save(e)
+
+
+def _publish_quiet(eid):
+    """After audio or a transcript: write the publish info, but a failure here does not mark the episode as failed."""
+    _busy[eid] = "publish"
+    try:
+        _publish_now(eid)
+    except Exception as x:
+        with _lock:
+            e = load(eid)
+            e["publish"] = {**(e.get("publish") or {}), "error": f"{x}"}
+            save(e)
+
+
+def make_publish(eid):
+    """Claude writes the summary, title and description from the latest script (or the transcript)."""
+    if _busy.get(eid):
+        raise RuntimeError("Busy; wait for the current step.")
+    _busy[eid] = "publish"
+    _run(eid, lambda: _publish_now(eid))
+
+
+def save_publish(eid, title, description, summary):
+    import publish
+    with _lock:
+        ep = load(eid)
+        m = publish.check({**(ep.get("publish") or {}), "title": title, "description": description,
+                           "summary": (summary if summary is not None else (ep.get("publish") or {}).get("summary")) or ""})
+        m["edited"] = now()
+        ep["publish"] = m
+        save(ep)
+        return ep
+
+
+def new_upload(name, data, title=None, topic=None):
+    """An MP3 or MP4 made somewhere else: transcribe it, keep the file, then Claude writes the publish info.
+    An MP3 becomes this episode's audio (so Generating MP4 can use it); an MP4 is kept as the finished video."""
+    import publish
+    ext = pathlib.Path(name or "").suffix.lower()
+    if ext not in (".mp3", ".m4a", ".wav", ".mp4", ".mov", ".m4v"):
+        raise RuntimeError("Choose an MP3 (or M4A / WAV) or an MP4 file.")
+    if len(data) < 1000:
+        raise RuntimeError("The file is empty.")
+    topic = (topic or "").strip().upper() or None
+    try:
+        from zoneinfo import ZoneInfo
+        et = dt.datetime.now(ZoneInfo("America/New_York"))
+    except Exception:
+        et = dt.datetime.now(dt.timezone(dt.timedelta(hours=-5)))
+    eid = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-file" + ("-" + re.sub(r"[^A-Za-z0-9]", "", topic)[:12] if topic else "")
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", pathlib.Path(name).name)[-80:]
+    d = digest() or {}
+    ep = {"id": eid, "created": now(), "date": et.strftime("%Y-%m-%d"), "topic": topic,
+          "name": next((t.get("name") for t in d.get("top", []) if t.get("topic") == topic), None),
+          "run": None, "status": "draft", "versions": [], "messages": None, "error": None, "own_script": True,
+          "uploaded": {"file": safe, "kind": "video" if ext in (".mp4", ".mov", ".m4v") else "audio", "bytes": len(data), "at": now()},
+          "title_hint": (title or "").strip() or None}
+    save(ep)
+    (_path(eid) / safe).write_bytes(data)
+    _busy[eid] = "transcribing"
+
+    def go():
+        text = publish.transcribe(data, safe, load_keys())
+        with _lock:
+            e = load(eid)
+            e["transcript"] = text
+            _add_version(e, {"n": None, "at": now(), "source": "transcript", "note": f"transcribed from {safe}",
+                             "title": e.get("title_hint") or pathlib.Path(safe).stem, "script": text, "why": None, "frame": None,
+                             "sources": None, "checks": None, "topic": topic, "name": e.get("name"), "searches": None, "usage": None})
+            e["approved_version"] = e["versions"][-1]["n"]
+            if e["uploaded"]["kind"] == "audio":
+                e["audio"] = {"file": safe, "version": e["approved_version"], "at": now(), "bytes": len(data), "chars": len(text), "downloads": None}
+                e["status"] = "audio"
+            else:
+                e["status"] = "approved"
+            save(e)
+        _publish_quiet(eid)
+    _run(eid, go)
+    return eid
+
+
+def media_path(eid):
+    ep = load(eid)
+    up = ep.get("uploaded")
+    return _path(eid) / up["file"] if up else None
 
 
 def audio_path(eid):
@@ -438,6 +542,10 @@ def export(eid, fmt):
         f = v.get("frame") or {}
         lines = [f"# {v.get('title') or topic}", "", f"{ep['date']} · {ep.get('name') or topic} ({topic}) · version {v['n']} · {ep['status']}",
                  f"Topic Log pull: {(ep.get('run') or {}).get('run_et')} ET", ""]
+        pub = ep.get("publish") or {}
+        if pub.get("title"):
+            lines += ["## Publish (Supercast)", "", f"- Title: {pub['title']}", f"- Description: {pub.get('description', '')}",
+                      f"- Summary: {pub.get('summary', '')}", ""]
         if v.get("why"):
             lines += ["## Why this topic", "", v["why"], ""]
         lines += ["## Script", "", v["script"], ""]

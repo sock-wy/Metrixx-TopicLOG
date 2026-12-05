@@ -1,5 +1,8 @@
-// Episode tab (desktop app only): pick a topic -> Claude drafts a MYCAST script (with web search) ->
-// edit / regenerate -> approve -> ElevenLabs MP3. Talks to the local server under /api/ep/.
+// Episode tab (Apps): make a MYCAST episode three ways, then review → approve → MP3 → publish info for Supercast.
+//   From a topic: Claude drafts the script from this pull's digest (with web search).
+//   My own script: paste a finished script (e.g. Jim's); no Claude draft.
+//   Upload MP3 / MP4: a recording made elsewhere; it is transcribed and gets the same publish info.
+// Talks to the local server under /api/ep/.
 (function () {
   const root = document.getElementById('dash-root');
   const tabs = root.querySelector('.tl-tabs');
@@ -18,11 +21,14 @@
   const api = async (path, body) => {
     const r = await fetch('/api/ep/' + path, body === undefined ? { cache: 'no-store' }
       : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await r.json(); if (j.error) throw new Error(j.error); return j;
+    const j = await r.json(); if (!r.ok && j.error) throw new Error(j.error); return j;  // an episode object has its own error field
   };
   const fmt = (iso) => iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–';
   const words = (s) => (s.trim().match(/\S+/g) || []).length;
   const STATUS = { draft: 'Draft', approved: 'Approved', audio: 'Audio made', discarded: 'Discarded' };
+  const BUSY = { drafting: 'Drafting…', audio: 'Making audio…', transcribing: 'Transcribing…', publish: 'Writing title…' };
+  const SRC = { claude: 'Claude draft', own: 'Own script', file: 'Uploaded file' };
+  const download = (url) => { const a = h('a', { href: url, download: '' }); document.body.append(a); a.click(); a.remove(); };
 
   // ---------------------------------------------------------------- tab + page
   const tab = h('button', { class: 'tl-tab', role: 'tab', id: 'tab-episode', 'data-ep': '1', 'data-group': 'apps', 'aria-selected': 'false' }, 'Episode');
@@ -38,45 +44,70 @@
   tab.addEventListener('click', show);
   tabs.querySelectorAll('.tl-tab:not([data-ep])').forEach((b) => b.addEventListener('click', () => { page.hidden = true; tab.setAttribute('aria-selected', 'false'); }));
 
-  // ---------------------------------------------------------------- layout
+  // ---------------------------------------------------------------- new episode: one card, three ways in
+  let cur = null, dirty = false, timer = null, keys = {};
+  const guard = () => !dirty || confirm('Discard unsaved edits in the open episode?');
+  // 1 · from a topic
   const pick = h('select', { 'aria-label': 'Topic for the episode' });
   const styleSel = h('select', { 'aria-label': 'Angle of the script' },
     h('option', { value: 'market' }, 'Market angle'), h('option', { value: 'teaching' }, 'Teaching moment'));
   const draftBtn = h('button', { class: 'btn primary', type: 'button' }, 'Draft script');
   const newMsg = h('span', { class: 'ep-msg' });
-  const newCard = h('div', { class: 'tl-card' },
-    h('h3', null, 'New MYCAST episode'),
-    h('div', { class: 'ep-new' }, pick, styleSel, draftBtn, newMsg),
-    h('p', { class: 'tl-note' }, 'Claude reads this pull\'s digest, checks the story on the web and drafts a spoken script (about 4 minutes). Market angle = a trader\'s read: what moved, why, what to watch. Teaching moment = the story as a worked example of one concept (sigma, guidance, implied probability…). Nothing is recorded until you approve the script and press Make audio.'));
-  // own script (e.g. Jim's): paste it, skip the Claude draft, then approve -> Make audio as usual
-  const pTitle = h('input', { class: 'ep-input', placeholder: 'Title', 'aria-label': 'Title of your script', style: 'flex:2 1 16rem' });
-  const pTopic = h('input', { class: 'ep-input', placeholder: 'Ticker / topic (optional)', 'aria-label': 'Topic', style: 'flex:1 1 9rem' });
-  const pText = h('textarea', { class: 'ep-script', placeholder: 'Paste the full spoken script here.', 'aria-label': 'Your script', style: 'min-height:12rem' });
+  // 2 · own script
+  const pTitle = h('input', { class: 'ep-input', placeholder: 'Title', 'aria-label': 'Title of your script' });
+  const pTopic = h('input', { class: 'ep-input short', placeholder: 'Ticker (optional)', 'aria-label': 'Ticker or topic' });
+  const pText = h('textarea', { class: 'mkr-ta', rows: '6', placeholder: 'Paste the full spoken script here.', 'aria-label': 'Your script' });
   const pMsg = h('span', { class: 'ep-msg' });
   const pBtn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-    if (dirty && !confirm('Discard unsaved edits in the open episode?')) return;
+    if (!guard()) return;
     pBtn.disabled = true;
     try { const ep = await api('paste', { title: pTitle.value, topic: pTopic.value, script: pText.value });
-      pTitle.value = pTopic.value = pText.value = ''; pMsg.textContent = ''; pasteCard.open = false; dirty = false; await open(ep.id);
+      pTitle.value = pTopic.value = pText.value = ''; pMsg.textContent = ''; dirty = false; await open(ep.id);
     } catch (e) { pMsg.textContent = e.message; }
     pBtn.disabled = false; refresh();
   } }, 'Use this script');
-  const pasteCard = h('details', { class: 'tl-card ep-paste' }, h('summary', null, h('strong', null, 'Use my own script'), ' · paste a finished script (no Claude draft), then approve and Make audio with ElevenLabs'),
-    h('div', { class: 'ep-row', style: 'margin-top:8px' }, pTitle, pTopic), pText, h('div', { class: 'ep-row' }, pBtn, pMsg));
+  // 3 · upload a recording
+  const uFile = h('input', { type: 'file', accept: '.mp3,.m4a,.wav,.mp4,.mov,.m4v,audio/*,video/mp4', 'aria-label': 'MP3 or MP4 file' });
+  const uTitle = h('input', { class: 'ep-input', placeholder: 'Working title (optional)', 'aria-label': 'Working title' });
+  const uTopic = h('input', { class: 'ep-input short', placeholder: 'Ticker (optional)', 'aria-label': 'Ticker' });
+  const uMsg = h('span', { class: 'ep-msg' });
+  const uBtn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    const f = uFile.files[0]; if (!f) { uMsg.textContent = 'Choose a file first.'; return; }
+    if (!guard()) return;
+    uBtn.disabled = true; uMsg.textContent = `Uploading ${(f.size / 1e6).toFixed(1)} MB…`;
+    try {
+      const b64 = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = bad; r.readAsDataURL(f); });
+      const r = await api('upload', { file: { name: f.name, b64 }, title: uTitle.value, topic: uTopic.value });
+      uFile.value = uTitle.value = uTopic.value = ''; uMsg.textContent = ''; dirty = false; await open(r.id);
+    } catch (e) { uMsg.textContent = e.message; }
+    uBtn.disabled = false; refresh();
+  } }, 'Transcribe and write title');
+  const ways = {
+    topic: ['From a topic', h('div', null, h('div', { class: 'ep-new' }, pick, styleSel, draftBtn), h('p', { class: 'tl-note' }, newMsg),
+      h('p', { class: 'tl-note' }, 'Claude reads this pull\'s digest, checks the story on the web and drafts a 4-minute spoken script. Market angle = what moved, why, what to watch. Teaching moment = the story as a worked example of one concept.'))],
+    own: ['My own script', h('div', null, h('div', { class: 'ep-new' }, pTitle, pTopic), pText, h('div', { class: 'ep-row' }, pBtn, pMsg))],
+    file: ['Upload MP3 / MP4', h('div', null, h('div', { class: 'ep-new' }, uFile, uTitle, uTopic, uBtn), h('p', { class: 'tl-note' }, uMsg),
+      h('p', { class: 'tl-note' }, 'For a recording made anywhere else. ElevenLabs transcribes it, then Claude writes the summary, title (≤25) and description (≤40). An MP3 can then go to Generating MP4.'))],
+  };
+  const seg = h('div', { class: 'seg', role: 'tablist', 'aria-label': 'How to start' });
+  const wayBox = h('div', { class: 'seg-body' });
+  let way = 'topic';
+  function setWay(k) {
+    way = k;
+    seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === k ? 'true' : 'false'));
+    put(wayBox, ways[k][1]);
+  }
+  for (const [k, [label]] of Object.entries(ways)) seg.append(h('button', { type: 'button', 'data-k': k, 'aria-pressed': 'false', onclick: () => setWay(k) }, label));
+  setWay(way);
+  const newCard = h('div', { class: 'tl-card' }, h('div', { class: 'card-head' }, h('h3', null, 'New episode'), seg), wayBox);
   const list = h('div', { class: 'ep-list' });
-  const editor = h('div', { class: 'tl-card' }, h('div', { class: 'ep-empty' }, 'Draft a script, or pick an episode on the left.'));
-  page.append(newCard, pasteCard, h('div', { class: 'ep-grid' }, h('div', { class: 'ep-list-wrap' }, h('p', { class: 'tl-note', style: 'margin-bottom:6px' }, 'Episodes on this computer'), list), editor));
-
-  let cur = null;          // episode shown in the editor
-  let dirty = false;       // unsaved edits in the editor
-  let timer = null;
-  let keys = {};
+  const editor = h('div', { class: 'tl-card' }, h('div', { class: 'ep-empty' }, 'Start a new episode above, or pick one on the left.'));
+  page.append(newCard, h('div', { class: 'ep-grid' }, h('div', { class: 'ep-list-wrap' }, h('p', { class: 'tl-note', style: 'margin-bottom:6px' }, 'Episodes'), list), editor));
 
   async function refresh() {
     let d;
     try { d = await api('list'); } catch (e) { newMsg.textContent = e.message; return; }
     keys = d.keys || {};
-    // topic picker
     const run = d.candidates.run;
     const prev = pick.value;
     pick.replaceChildren(...(d.candidates.top.length ? [
@@ -84,20 +115,17 @@
       h('option', { value: '' }, 'Let Claude choose from the top 3'),
     ] : [h('option', { value: '' }, 'No digest yet: pull first')]));
     if (prev && [...pick.options].some((o) => o.value === prev)) pick.value = prev;
-    const missing = ['anthropic_api_key'].filter((k) => !keys[k]);
-    draftBtn.disabled = !d.candidates.top.length || missing.length > 0;
-    // pick of record = the 16:15 ET (15:15 CT) pull; any pull from 16:10 ET on counts (the day's first such pull)
+    const missing = !keys.anthropic_api_key;
+    draftBtn.disabled = !d.candidates.top.length || missing;
     const hm = (run && run.run_et || '').slice(11, 16); const mins = hm ? Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3)) : -1;
-    const record = mins >= 16 * 60 + 10;
     const ct = hm ? `${String((Number(hm.slice(0, 2)) + 23) % 24).padStart(2, '0')}:${hm.slice(3)} CT` : '';
-    newMsg.textContent = missing.length ? 'Set the Anthropic key with Episode keys… in the app bar first (or use your own script below).'
-      : run ? `From the pull of ${run.run_et.slice(0, 10)} ${ct}${record ? ' (pick of record)' : ' (not the 15:15 CT pick of record)'}.` : '';
-    // list
+    newMsg.textContent = missing ? 'Add the Anthropic key with Episode keys… in the app bar first.'
+      : run ? `Topics from the pull of ${run.run_et.slice(0, 10)} ${ct}${mins >= 16 * 60 + 10 ? ' (pick of record)' : ''}.` : '';
     list.replaceChildren(...(d.episodes.length ? d.episodes.filter((e) => e.status !== 'discarded' || (cur && cur.id === e.id)).map((e) => h('button', {
       class: 'ep-item', type: 'button', 'aria-current': cur && cur.id === e.id ? 'true' : 'false', onclick: () => open(e.id),
-    }, h('span', { class: 't' }, e.title || e.topic || 'Drafting…'),
-    h('span', { class: 'm' }, h('span', { class: 'ep-status ' + (e.busy ? 'busy' : e.status) }, e.busy ? (e.busy === 'audio' ? 'Making audio…' : 'Drafting…') : STATUS[e.status] || e.status),
-      `${e.date || ''} · ${e.topic || 'auto'} · v${e.versions}`))) : [h('p', { class: 'tl-note' }, 'None yet.')]));
+    }, h('span', { class: 't' }, (e.publish && e.publish.title) || e.title || e.topic || 'Working…'),
+    h('span', { class: 'm' }, h('span', { class: 'ep-status ' + (e.busy ? 'busy' : e.status) }, e.busy ? BUSY[e.busy] || 'Working…' : STATUS[e.status] || e.status),
+      `${e.date || ''} · ${e.topic || '–'} · ${SRC[e.source] || ''}`, e.publish && e.publish.title ? h('span', { class: 'pub-ok', title: 'Title and description ready' }, '✓ publish') : null))) : [h('p', { class: 'tl-note' }, 'None yet.')]));
     if (cur) {
       const fresh = d.episodes.find((e) => e.id === cur.id);
       if (fresh && (fresh.busy || cur.busy) && !dirty) open(cur.id, true);
@@ -107,7 +135,7 @@
   }
 
   draftBtn.addEventListener('click', async () => {
-    if (dirty && !confirm('Discard unsaved edits in the open episode?')) return;
+    if (!guard()) return;
     draftBtn.disabled = true;
     try { const r = await api('new', { topic: pick.value || null, style: styleSel.value }); dirty = false; await open(r.id); } catch (e) { newMsg.textContent = e.message; }
     draftBtn.disabled = false; refresh();
@@ -124,77 +152,98 @@
     catch (e) { (msgEl || editor.querySelector('.ep-msg.act')).textContent = e.message; return false; }
   }
 
-  // ---------------------------------------------------------------- editor
+  // ---------------------------------------------------------------- editor: script → approve → audio → publish
+  const step = (n, title, ...kids) => h('section', { class: 'ep-step' }, h('h4', null, h('span', { class: 'n' }, n), title), ...kids);
   function render() {
     const ep = cur; if (!ep) return;
     const v = ep.versions[ep.versions.length - 1];
     const busy = ep.busy;
     if (!v) {
-      put(editor, h('div', { class: 'ep-empty' }, busy ? `Claude is reading the digest and checking the story on the web${ep.topic ? ' for ' + ep.topic : ''}… (1–3 minutes)` : 'No draft.'),
-        ep.error ? h('p', { class: 'ep-err' }, 'Draft failed: ' + ep.error) : null,
-        ep.error ? h('div', { class: 'ep-row' }, h('button', { class: 'btn', type: 'button', onclick: () => { draftBtn.click(); } }, 'Try again')) : null);
+      put(editor, h('div', { class: 'ep-empty' }, busy === 'transcribing' ? 'Transcribing the recording… (about a minute per 10 minutes of audio)'
+        : busy ? `Claude is reading the digest and checking the story on the web${ep.topic ? ' for ' + ep.topic : ''}… (1–3 minutes)` : 'No draft.'),
+        ep.error ? h('p', { class: 'ep-err' }, 'Failed: ' + ep.error) : null);
       return;
     }
-    const title = h('input', { class: 'ep-title', value: v.title || '', 'aria-label': 'Episode title', oninput: () => { dirty = true; saveBtn.disabled = false; } });
-    const ta = h('textarea', { class: 'ep-script', 'aria-label': 'Script', spellcheck: 'true' });
+    const isFile = !!ep.uploaded;
+    const title = h('input', { class: 'ep-title', value: v.title || '', 'aria-label': 'Working title', oninput: () => { dirty = true; saveBtn.disabled = false; } });
+    const ta = h('textarea', { class: 'ep-script', 'aria-label': isFile ? 'Transcript' : 'Script', spellcheck: 'true' });
     ta.value = v.script || '';
     const count = h('span');
-    const upd = () => { const n = words(ta.value); count.textContent = `${n} words · about ${(n / 140).toFixed(1)} min spoken · ${ta.value.length} characters`; };
+    const upd = () => { const n = words(ta.value); count.textContent = `${n} words · about ${(n / 140).toFixed(1)} min spoken`; };
     ta.addEventListener('input', () => { dirty = true; saveBtn.disabled = false; upd(); }); upd();
     const msg = h('span', { class: 'ep-msg act' });
     const approved = ep.status === 'approved' || ep.status === 'audio';
     const saveBtn = h('button', { class: 'btn', type: 'button', disabled: true, onclick: () => act('save', { title: title.value, script: ta.value }) }, 'Save edits');
-    const approveBtn = h('button', { class: 'btn primary', type: 'button', disabled: !!busy || approved && !dirty,
+    const approveBtn = isFile ? null : h('button', { class: 'btn primary', type: 'button', disabled: !!busy || approved && !dirty,
       onclick: () => act('approve', { title: title.value, script: ta.value }) }, approved && !dirty ? `Approved (v${ep.approved_version})` : 'Approve');
-    const unapproveBtn = approved ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => act('unapprove') }, 'Back to draft') : null;
-    const discardBtn = h('button', { class: 'btn danger', type: 'button', disabled: !!busy, onclick: () => { if (confirm('Discard this episode? It stays on disk but leaves the list.')) act('discard'); } }, 'Discard');
-    const note = h('input', { class: 'ep-input', placeholder: 'Revision note for Claude, e.g. "shorter Teaching Moment, open with the 777X"', 'aria-label': 'Revision note' });
-    const regenBtn = h('button', { class: 'btn', type: 'button', disabled: !!busy || !!ep.own_script, title: ep.own_script ? 'Your own script: edit it directly' : null, onclick: async () => {
-      if (dirty && !confirm('Regenerate from the last saved version? Unsaved edits are lost.')) return;
-      if (await act('regen', { note: note.value })) note.value = '';
-    } }, busy === 'drafting' ? 'Regenerating…' : 'Regenerate');
-    const curStyle = ep.style || 'market', other = curStyle === 'market' ? 'teaching' : 'market';
-    const switchBtn = h('button', { class: 'btn', type: 'button', disabled: !!busy || !!ep.own_script, onclick: async () => {
-      if (dirty && !confirm('Rewrite from the last saved version? Unsaved edits are lost.')) return;
-      if (await act('regen', { note: note.value, style: other })) note.value = '';
-    } }, other === 'teaching' ? 'Rewrite as Teaching moment' : 'Rewrite as Market angle');
-    const expMd = h('button', { class: 'btn', type: 'button', onclick: async () => { try { const r = await api(`${ep.id}/export`, { format: 'md' }); msg.textContent = 'Saved ' + r.path; } catch (e) { msg.textContent = e.message; } } }, 'Export .md');
-    const expTxt = h('button', { class: 'btn', type: 'button', onclick: async () => { try { const r = await api(`${ep.id}/export`, { format: 'txt' }); msg.textContent = 'Saved ' + r.path; } catch (e) { msg.textContent = e.message; } } }, 'Export .txt');
-    const audioReady = approved && !dirty;
-    const audioBtn = h('button', { class: 'btn primary', type: 'button', disabled: !!busy || !audioReady || !(keys.elevenlabs_api_key && keys.elevenlabs_voice_id),
-      title: !(keys.elevenlabs_api_key && keys.elevenlabs_voice_id) ? 'Set the ElevenLabs key and voice ID with Keys…' : audioReady ? 'Render the approved script with ElevenLabs' : 'Approve the script first',
-      onclick: () => act('audio') }, busy === 'audio' ? 'Making audio…' : ep.has_audio ? 'Make audio again' : 'Make audio');
-    const audioRow = h('div', { class: 'ep-row' }, audioBtn);
-    if (ep.has_audio) {
-      audioRow.append(h('audio', { controls: true, preload: 'none', src: `/api/ep/${ep.id}/audio.mp3?t=${encodeURIComponent(ep.audio.at)}` }),
-        h('button', { class: 'btn', type: 'button', onclick: () => api(`${ep.id}/reveal`, {}) }, 'Show file'),
-        h('span', { class: 'ep-msg' }, `v${ep.audio.version} · ${(ep.audio.bytes / 1e6).toFixed(1)} MB${ep.audio.downloads ? ' · in Topic Log Data/audio' : ''}${ep.audio.version !== ep.approved_version ? ' · made from an older version' : ''}`));
+    const exp = async (format) => { try { const r = await api(`${ep.id}/export`, { format }); if (r.url) download(r.url); msg.textContent = r.url ? 'Downloaded.' : 'Saved ' + r.path; } catch (e) { msg.textContent = e.message; } };
+    const more = h('details', { class: 'more' }, h('summary', null, 'More'), h('div', { class: 'more-menu' },
+      approved && !isFile ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => act('unapprove') }, 'Back to draft') : null,
+      h('button', { class: 'btn', type: 'button', onclick: () => exp('md') }, 'Export .md'),
+      h('button', { class: 'btn', type: 'button', onclick: () => exp('txt') }, 'Export .txt'),
+      h('button', { class: 'btn danger', type: 'button', disabled: !!busy, onclick: () => { if (confirm('Discard this episode? It stays on disk but leaves the list.')) act('discard'); } }, 'Discard')));
+    // Claude revisions (Claude drafts only)
+    let ask = null;
+    if (!ep.own_script) {
+      const note = h('input', { class: 'ep-input', placeholder: 'What to change, e.g. "shorter Teaching Moment, open with the 777X"', 'aria-label': 'Revision note' });
+      const other = (ep.style || 'market') === 'market' ? 'teaching' : 'market';
+      const regen = async (style) => {
+        if (dirty && !confirm('Rewrite from the last saved version? Unsaved edits are lost.')) return;
+        if (await act('regen', { note: note.value, style })) note.value = '';
+      };
+      ask = h('details', { class: 'ep-ask' }, h('summary', null, 'Ask Claude to change it'), h('div', { class: 'ep-row' }, note,
+        h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => regen() }, busy === 'drafting' ? 'Rewriting…' : 'Rewrite'),
+        h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => regen(other) }, other === 'teaching' ? 'As Teaching moment' : 'As Market angle')));
     }
-    if (!audioReady && !busy) audioRow.append(h('span', { class: 'ep-msg' }, dirty ? 'Save and approve your edits to make audio.' : 'Approve the script to make audio.'));
+    // audio / video
+    const media = [];
+    if (isFile && ep.has_video) media.push(h('video', { class: 'mp4-video', controls: true, preload: 'metadata', src: `/api/ep/${ep.id}/media` }));
+    if (ep.has_audio) media.push(h('audio', { controls: true, preload: 'none', src: `/api/ep/${ep.id}/audio.mp3?t=${encodeURIComponent(ep.audio.at)}` }));
+    let audioStep;
+    if (isFile) {
+      audioStep = step(2, ep.has_video ? 'Recording (video)' : 'Recording', h('div', { class: 'ep-row' }, ...media,
+        h('span', { class: 'ep-msg' }, `${ep.uploaded.file} · ${(ep.uploaded.bytes / 1e6).toFixed(1)} MB${ep.has_audio ? ' · ready for Generating MP4' : ''}`)));
+    } else {
+      const audioReady = approved && !dirty;
+      const hasKeys = keys.elevenlabs_api_key && keys.elevenlabs_voice_id;
+      const audioBtn = h('button', { class: 'btn primary', type: 'button', disabled: !!busy || !audioReady || !hasKeys,
+        title: !hasKeys ? 'Set the ElevenLabs key and voice ID with Episode keys…' : audioReady ? 'Read the approved script in Jim\'s voice' : 'Approve the script first',
+        onclick: () => act('audio') }, busy === 'audio' ? 'Making audio…' : ep.has_audio ? 'Make audio again' : 'Make audio');
+      audioStep = step(2, 'Audio', h('div', { class: 'ep-row' }, audioBtn, ...media,
+        ep.has_audio ? h('button', { class: 'btn', type: 'button', onclick: () => api(`${ep.id}/reveal`, {}) }, 'Show file') : null,
+        h('span', { class: 'ep-msg' }, ep.has_audio ? `v${ep.audio.version} · ${(ep.audio.bytes / 1e6).toFixed(1)} MB${ep.audio.version !== ep.approved_version ? ' · made from an older version' : ''}`
+          : !audioReady ? (dirty ? 'Save and approve your edits first.' : 'Approve the script first.') : '')));
+    }
+    // publish
+    const pubBox = window.TLPublish.box({
+      pub: ep.publish, busy, canWrite: !!(v.script || '').trim(),
+      write: async () => { if (dirty) await api(`${ep.id}/save`, { title: title.value, script: ta.value }); cur = await api(`${ep.id}/publish`, {}); dirty = false; render(); refresh(); return null; },
+      save: async (f) => { cur = await api(`${ep.id}/publish-save`, f); refresh(); return cur.publish; },
+    });
     const verSel = h('select', { class: 'ep-input', style: 'flex:0 0 auto', 'aria-label': 'Version history', onchange: () => {
       const n = Number(verSel.value); if (n === v.n) return;
       if (confirm(`Restore version ${n} as a new version?`)) act('restore', { n }); else verSel.value = String(v.n);
     } }, ...ep.versions.slice().reverse().map((x) => h('option', { value: String(x.n) }, `v${x.n} · ${x.source}${x.note ? ': ' + x.note.slice(0, 40) : ''} · ${fmt(x.at)}`)));
     verSel.value = String(v.n);
     const f = v.frame || {};
-    const frame = h('table', { class: 'tl-table ep-frame' }, h('tbody', null,
-      ...[['Tags', (f.tags || []).join(' · ')], ['Headline', f.headline], ['Deck', f.deck],
-        ...(f.beats || []).map((b, i) => [`Beat ${i + 1}`, b]),
-        ...(f.probabilities || []).map((p, i) => [`Probability ${i + 1}`, [p.venue, p.label, p.prob, p.note].filter(Boolean).join(' · ')]),
-        ['Net Read', f.netread]].filter((r) => r[1]).map(([k, val]) => h('tr', null, h('td', null, k), h('td', null, String(val).replace(/<\/?(em|b)>/g, ''))))));
-    put(editor, 
-      h('div', { class: 'ep-head' }, title, h('span', { class: 'ep-status ' + (busy ? 'busy' : ep.status) }, busy ? (busy === 'audio' ? 'Making audio…' : 'Drafting…') : STATUS[ep.status]), verSel),
-      h('div', { class: 'ep-meta' }, h('span', null, `${ep.name || ''} (${ep.topic || '–'})`), h('span', null, `Episode date ${ep.date}`),
-        ep.own_script ? null : h('span', { class: 'ep-style' }, (ep.style || 'market') === 'teaching' ? 'Teaching moment' : 'Market angle'),
-        ep.own_script ? h('span', null, 'Own script (pasted)') : h('span', null, `Topic Log pull ${(ep.run && ep.run.run_et) || '–'} ET`), v.searches != null ? h('span', null, `${v.searches} web searches`) : null, count),
+    const frameRows = [['Tags', (f.tags || []).join(' · ')], ['Headline', f.headline], ['Deck', f.deck],
+      ...(f.beats || []).map((b, i) => [`Beat ${i + 1}`, b]),
+      ...(f.probabilities || []).map((p, i) => [`Probability ${i + 1}`, [p.venue, p.label, p.prob, p.note].filter(Boolean).join(' · ')]),
+      ['Net Read', f.netread]].filter((r) => r[1]);
+    put(editor,
+      h('div', { class: 'ep-head' }, title, h('span', { class: 'ep-status ' + (busy ? 'busy' : ep.status) }, busy ? BUSY[busy] || 'Working…' : STATUS[ep.status]), verSel),
+      h('div', { class: 'ep-meta' }, h('span', null, `${ep.name || ''} (${ep.topic || '–'})`), h('span', null, ep.date),
+        h('span', { class: 'ep-style' }, isFile ? 'Uploaded file' : ep.own_script ? 'Own script' : (ep.style || 'market') === 'teaching' ? 'Teaching moment' : 'Market angle'),
+        ep.run && ep.run.run_et ? h('span', null, `pull ${ep.run.run_et} ET`) : null, v.searches != null ? h('span', null, `${v.searches} web searches`) : null, count),
       v.why ? h('p', { class: 'ep-why' }, v.why) : null,
       ep.error ? h('p', { class: 'ep-err' }, 'Last step failed: ' + ep.error) : null,
-      (v.checks || []).length ? h('div', { class: 'ep-checks' }, h('h4', null, 'Check before recording'), h('ul', null, ...v.checks.map((c) => h('li', null, c)))) : null,
-      ta,
-      h('div', { class: 'ep-row' }, saveBtn, approveBtn, unapproveBtn, discardBtn, expMd, expTxt, msg),
-      ep.own_script ? null : h('div', { class: 'ep-row' }, note, regenBtn, switchBtn),
-      audioRow,
-      h('details', null, h('summary', null, 'Audio frame fields'), frame),
+      step(1, isFile ? 'Transcript' : 'Script',
+        (v.checks || []).length ? h('div', { class: 'ep-checks' }, h('h4', null, 'Check before recording'), h('ul', null, ...v.checks.map((c) => h('li', null, c)))) : null,
+        ta, h('div', { class: 'ep-row' }, saveBtn, approveBtn, more, msg), ask),
+      audioStep,
+      step(3, 'Publish', pubBox),
+      frameRows.length ? h('details', null, h('summary', null, 'Audio frame fields'), h('table', { class: 'tl-table ep-frame' }, h('tbody', null,
+        ...frameRows.map(([k, val]) => h('tr', null, h('td', null, k), h('td', null, String(val).replace(/<\/?(em|b)>/g, ''))))))) : null,
       (v.sources || []).length ? h('details', { class: 'ep-src' }, h('summary', null, `Sources (${v.sources.length})`),
         h('ul', null, ...v.sources.map((s) => h('li', null, h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title || s.url))))) : null,
     );

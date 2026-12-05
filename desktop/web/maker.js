@@ -57,6 +57,17 @@
       if (!confirm(`Delete "${s.title}" and its folder? This cannot be undone.`)) return;
       try { await api(`job/${encodeURIComponent(s.id)}/delete`, {}); stop(); box.innerHTML = ''; if (onChange) onChange(); } catch (e) { alert(e.message); }
     });
+    if (sc.segments.length && window.TLPublish) {  // summary + title + description for Supercast, from this video's script
+      const sec = document.createElement('section'); sec.className = 'ep-step';
+      sec.innerHTML = '<h4>Publish</h4>';
+      sec.append(window.TLPublish.box({
+        pub: s.publish, canWrite: !working,
+        write: async () => (s.publish = (await api(`job/${encodeURIComponent(s.id)}/publish`, {})).publish),
+        save: async (f) => (s.publish = (await api(`job/${encodeURIComponent(s.id)}/publish`, { save: true, ...f })).publish),
+      }));
+      const last = box.querySelector('.tl-card > .mp4-row:last-child');
+      box.querySelector('.tl-card').insertBefore(sec, last);
+    }
     if (!editable) return;
     const segs = box.querySelector('#mkr-segs');
     const collect = () => ({ title: box.querySelector('#mkr-stitle').value, segments: [...segs.querySelectorAll('.mkr-seg')].map((d) => ({ shot: d.querySelector('select').value, text: d.querySelector('textarea').value })) });

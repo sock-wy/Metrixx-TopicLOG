@@ -65,7 +65,7 @@ MAX_SLOTS, MIN_GAP_MIN = 6, 30
 DEFAULT_SETTINGS = {"adanos_key": "", "schedule": DEFAULT_SCHEDULE, "weekdays_only": False, "schedule_set_at": None}
 INTERVAL_V = 4  # v4: the schedule replaces the interval menu; older settings move to the default schedule once
 
-VERSION = "1.4"
+VERSION = "1.5"
 
 DATA.mkdir(parents=True, exist_ok=True)
 _ver = SUP / "version"
@@ -97,7 +97,40 @@ try:
 except Exception:
     mkr = None
 _mp4_busy = {}
+
+
+def _rj(p):
+    try:
+        return json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _publish_job(d, text, body, keys):
+    """Publish info for a video job (Generating MP4): Claude writes it, or a person's edits are saved. Kept in publish.json."""
+    if body.get("save"):
+        m = publish.check({**(_rj(d / "publish.json") or {}), "title": body.get("title"), "description": body.get("description"),
+                           "summary": body.get("summary") if body.get("summary") is not None else (_rj(d / "publish.json") or {}).get("summary")})
+    else:
+        m = publish.meta(text, keys)
+    (d / "publish.json").write_text(json.dumps(m, indent=1, ensure_ascii=False), encoding="utf-8")
+    return {"publish": m}
+
+
+def _topic_publish(topic):
+    """The newest episode of this topic that has publish info (shown on its topic card)."""
+    for e in episode.listing():
+        if e.get("topic") == topic and (e.get("publish") or {}).get("title"):
+            try:
+                return episode.load(e["id"]).get("publish")
+            except Exception:
+                return None
+    return None
+
+
 import supercast as sc  # noqa: E402  (Supercast: check what is not uploaded; upload through a browser window)
+import publish  # noqa: E402  (summary + title + description for Supercast, from a script or a transcript)
+import topiccard  # noqa: E402  (Apps → Topic card: one topic as an HTML card or an Excel workbook)
 episode.init(SUP, DATA, APP, EXE_DIR)
 
 
@@ -151,7 +184,7 @@ def _desktop():
 
 
 OUT = pathlib.Path(os.environ.get("TOPICLOG_OUT", "/data/Topic Log Data")) if SERVER else _desktop() / "Topic Log Data"  # everything Topic Log produces, by kind; never inside the app's folder
-SUBDIRS = ("daily", "rank_history", "digests", "audio", "scripts", "exports")
+SUBDIRS = ("daily", "rank_history", "digests", "audio", "scripts", "exports", "cards")
 OLD_DESKTOP = _desktop() / "TopicLog"  # v0.9 copied the daily files to ~/Desktop/TopicLog/daily/
 
 
@@ -448,6 +481,20 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(b)
 
     # ---------------------------------------------------------------- Supercast
+    def _file(self, f, download=False):
+        b = pathlib.Path(f).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", {".png": "image/png", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
+                                          ".mov": "video/quicktime", ".html": "text/html; charset=utf-8", ".pdf": "application/pdf",
+                                          ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8",
+                                          ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}.get(pathlib.Path(f).suffix.lower(), "application/octet-stream"))
+        if download:
+            self.send_header("Content-Disposition", f'attachment; filename="{pathlib.Path(f).name}"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
     def _sc_post(self, what, body):
         s = load_settings()
         try:
@@ -530,6 +577,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": "Generating MP4 is not in this build"}, 404)
         if rest == "jobs":
             js = mp4.jobs(out_dir("episodes"))
+            for j in js:
+                j["publish"] = _rj(out_dir("episodes") / j.get("folder", "") / "publish.json")
             k = self._mp4_keys()
             return self._json({"jobs": js[:40], "busy": list(_mp4_busy), "root": str(out_dir("episodes")),
                                "keys": {"anthropic": bool(k.get("anthropic_api_key")), "elevenlabs": bool(k.get("elevenlabs_api_key")),
@@ -580,9 +629,13 @@ class Handler(SimpleHTTPRequestHandler):
                     if len(script.strip()) < 40 or len(mp3) < 1000:
                         raise ValueError("Choose the MP3 and the script (.md or .txt) first.")
                 job = mp4.create(out_dir("episodes"), script, mp3, name)
+                if body.get("episode") and ep.get("publish", {}).get("title"):
+                    (job / "publish.json").write_text(json.dumps(ep["publish"], indent=1), encoding="utf-8")
                 self._mp4_run(job.name, lambda: mp4.prepare(job, keys, digest))
                 return self._json({"job": job.name})
             d = self._mp4_job(body.get("job"))
+            if rest == "publish":  # Claude writes summary + title + description from the job's script
+                return self._json(_publish_job(d, (d / "script.md").read_text(encoding="utf-8"), body, keys))
             if rest == "revise":
                 ok = self._mp4_run(d.name, lambda: mp4.prepare(d, keys, digest, note=str(body.get("note") or "").strip()))
                 return self._json({"ok": ok})
@@ -628,7 +681,7 @@ class Handler(SimpleHTTPRequestHandler):
             if rest.startswith("job/"):
                 d = self._mkr_dir(rest.split("/")[1])
                 st = mkr.rj(d / "job.json")
-                st.update(busy=bool(_mp4_busy.get("mkr:" + d.name)), script=mkr.rj(d / "script.json"),
+                st.update(busy=bool(_mp4_busy.get("mkr:" + d.name)), script=mkr.rj(d / "script.json"), publish=_rj(d / "publish.json"),
                           shots=mkr.rj(d / "shots.json", []), timing=mkr.rj(d / "timing.json"))
                 st.pop("trace", None)
                 return self._json(st)
@@ -681,6 +734,12 @@ class Handler(SimpleHTTPRequestHandler):
             if rest.startswith("job/"):
                 _, jid, action = (rest.split("/") + ["", ""])[:3]
                 d = self._mkr_dir(jid)
+                if action == "publish":
+                    sc_ = mkr.rj(d / "script.json") or {}
+                    text = " ".join(x.get("text", "") for x in sc_.get("segments") or [])
+                    if not text.strip() and (d / "source" / "script.txt").exists():
+                        text = (d / "source" / "script.txt").read_text(encoding="utf-8")
+                    return self._json(_publish_job(d, text, body, self._mp4_keys()))
                 if action == "open":
                     st = mkr.rj(d / "job.json")
                     reveal(d / st["video"] if body.get("what") == "video" and st.get("video") else d, inside=body.get("what") != "video")
@@ -728,6 +787,11 @@ class Handler(SimpleHTTPRequestHandler):
             if rest == "keys":
                 return self._json(episode.keys_status())
             eid, _, what = rest.partition("/")
+            if what == "media":
+                p = episode.media_path(eid)
+                if not p or not p.exists():
+                    return self._json({"error": "no file"}, 404)
+                return self._file(p)
             if what == "audio.mp3":
                 p = episode.audio_path(eid)
                 if not p or not p.exists():
@@ -757,6 +821,11 @@ class Handler(SimpleHTTPRequestHandler):
             if rest == "keys":
                 episode.save_keys(body)
                 return self._json(episode.keys_status())
+            if rest == "upload":  # an MP3 / MP4 from elsewhere: transcribe -> publish info (and usable in Generating MP4)
+                import base64
+                f = body.get("file") or {}
+                return self._json({"id": episode.new_upload(f.get("name"), base64.b64decode(str(f.get("b64") or "").split(",")[-1]),
+                                                            body.get("title"), body.get("topic"))})
             eid, _, act = rest.partition("/")
             if act == "save":
                 episode.edit(eid, body.get("title"), body.get("script"))
@@ -773,9 +842,13 @@ class Handler(SimpleHTTPRequestHandler):
                 episode.set_status(eid, "discarded")
             elif act == "audio":
                 episode.make_audio(eid)
+            elif act == "publish":
+                episode.make_publish(eid)
+            elif act == "publish-save":
+                episode.save_publish(eid, body.get("title"), body.get("description"), body.get("summary"))
             elif act == "export":
                 path, _ = episode.export(eid, body.get("format") or "md")
-                return self._json({"path": path})
+                return self._json({"path": path, "url": f"/api/files/scripts/{pathlib.Path(path).name}" if SERVER else None})
             elif act == "reveal":
                 p = episode.audio_path(eid)
                 if p and p.exists():
@@ -818,6 +891,31 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b)
             return
+        if self.path.startswith("/api/files/"):  # download a file Topic Log made: /api/files/<cards|exports|scripts|audio>/<name>
+            parts = urllib.parse.unquote(self.path.split("?")[0][len("/api/files/"):]).split("/")
+            if len(parts) != 2 or parts[0] not in ("cards", "exports", "scripts", "audio"):
+                return self._json({"error": "not found"}, 404)
+            f = out_dir(parts[0]) / pathlib.Path(parts[1]).name
+            return self._file(f, download=True) if f.is_file() else self._json({"error": "not found"}, 404)
+        if self.path.startswith("/api/card/"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            what = self.path.split("?")[0][len("/api/card/"):]
+            try:
+                if what == "topics":
+                    return self._json({"topics": topiccard.topics(DATA), "run_et": (state.get("summary") or {}).get("run_et")})
+                if what == "preview":
+                    t = (q.get("topic") or [""])[0]
+                    b = topiccard.html(topiccard.card(DATA, t), _topic_publish(t)).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(b)))
+                    self.end_headers()
+                    self.wfile.write(b)
+                    return None
+            except ValueError as e:
+                return self._json({"error": str(e)}, 404)
+            return self._json({"error": "unknown"}, 404)
         if self.path.startswith("/api/mp4/"):
             return self._mp4_get(self.path.split("?")[0][len("/api/mp4/"):])
         if self.path.startswith("/api/mkr/"):
@@ -889,6 +987,23 @@ class Handler(SimpleHTTPRequestHandler):
             s["interval_v"] = INTERVAL_V
             save_settings(s)
             return self._json({"ok": True, "schedule": s["schedule"]})
+        if self.path == "/api/card/export":  # Apps → Topic card: one topic as an HTML card or a full Excel workbook, into Topic Log Data/cards/
+            try:
+                t = str(body.get("topic") or "")
+                c = topiccard.card(DATA, t)
+                pub = _topic_publish(t)
+                fmt = "xlsx" if body.get("format") == "xlsx" else "html"
+                path = out_dir("cards") / topiccard.filename(c, fmt)
+                if fmt == "xlsx":
+                    topiccard.xlsx(c, DATA, path, pub)
+                else:
+                    path.write_text(topiccard.html(c, pub), encoding="utf-8")
+            except ImportError:
+                return self._json({"error": "Excel export needs openpyxl."}, 400)
+            except Exception as e:
+                return self._json({"error": f"{e}"}, 400)
+            reveal(path)
+            return self._json({"path": str(path), "url": f"/api/files/cards/{urllib.parse.quote(path.name)}" if SERVER else None})
         if self.path == "/api/export":  # ranking + rank changes as PDF or Excel, into Topic Log Data/exports/
             try:
                 from dashboard import report

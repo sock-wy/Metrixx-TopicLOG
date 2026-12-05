@@ -24,6 +24,8 @@ for d in ("web", "dashboard", "scoring", "config"):
 shutil.copy(ROOT / "desktop" / "server.py", STAGE)
 shutil.copy(ROOT / "desktop" / "episode.py", STAGE)
 shutil.copy(ROOT / "desktop" / "supercast.py", STAGE)
+shutil.copy(ROOT / "desktop" / "publish.py", STAGE)
+shutil.copy(ROOT / "desktop" / "topiccard.py", STAGE)
 shutil.copy(ROOT / "desktop" / "episode_prompt.md", STAGE)
 shutil.copy(ROOT / "desktop" / "episode_prompt_teaching.md", STAGE)
 shutil.copy(WIN / "launcher.py", STAGE)
