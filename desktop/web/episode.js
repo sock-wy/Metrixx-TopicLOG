@@ -27,11 +27,11 @@
   const words = (s) => (s.trim().match(/\S+/g) || []).length;
   const STATUS = { draft: 'Draft', approved: 'Approved', audio: 'Audio made', discarded: 'Discarded' };
   const BUSY = { drafting: 'Drafting…', audio: 'Making audio…', transcribing: 'Transcribing…', publish: 'Writing title…' };
-  const SRC = { claude: 'Claude draft', own: 'Own script', file: 'Uploaded file' };
+  const SRC = { claude: 'Claude draft', own: 'Own script', file: 'Uploaded file', doc: 'From HTML / PDF' };
   const download = (url) => { const a = h('a', { href: url, download: '' }); document.body.append(a); a.click(); a.remove(); };
 
   // ---------------------------------------------------------------- tab + page
-  const tab = h('button', { class: 'tl-tab', role: 'tab', id: 'tab-episode', 'data-ep': '1', 'data-group': 'apps', 'aria-selected': 'false' }, 'Episode');
+  const tab = h('button', { class: 'tl-tab', role: 'tab', id: 'tab-episode', 'data-ep': '1', 'data-group': 'apps', 'aria-selected': 'false' }, 'Audio');
   tabs.append(tab);
   const page = h('section', { class: 'tl-page', id: 'episode', role: 'tabpanel', 'aria-labelledby': 'tab-episode', hidden: true });
   const last = pages().pop(); last.after(page);
@@ -82,12 +82,34 @@
     } catch (e) { uMsg.textContent = e.message; }
     uBtn.disabled = false; refresh();
   } }, 'Transcribe and write title');
+  // 4 · from an HTML page or PDF: Claude writes a spoken script describing it, then the usual review → approve → MP3
+  const dFile = h('input', { type: 'file', accept: '.html,.htm,.pdf', 'aria-label': 'HTML page or PDF' });
+  const dTitle = h('input', { class: 'ep-input', placeholder: 'Title (optional)', 'aria-label': 'Title' });
+  const dMin = h('input', { type: 'number', value: '4', min: '1', max: '12', step: '0.5', style: 'width:5rem', 'aria-label': 'Minutes' });
+  const dNotes = h('input', { class: 'ep-input', placeholder: 'Angle (optional), e.g. "for new users, explain each section"', 'aria-label': 'Angle for Claude' });
+  const dWeb = h('input', { type: 'checkbox' });
+  const dMsg = h('span', { class: 'ep-msg' });
+  const dBtn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    const f = dFile.files[0]; if (!f) { dMsg.textContent = 'Choose an HTML page or a PDF first.'; return; }
+    if (!guard()) return;
+    dBtn.disabled = true; dMsg.textContent = 'Uploading…';
+    try {
+      const b64 = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = bad; r.readAsDataURL(f); });
+      const r = await api('fromdoc', { file: { name: f.name, b64 }, title: dTitle.value, minutes: +dMin.value || 4, notes: dNotes.value, web: dWeb.checked });
+      dFile.value = dTitle.value = dNotes.value = ''; dMsg.textContent = ''; dirty = false; await open(r.id);
+    } catch (e) { dMsg.textContent = e.message; }
+    dBtn.disabled = false; refresh();
+  } }, 'Write the script');
   const ways = {
     topic: ['From a topic', h('div', null, h('div', { class: 'ep-new' }, pick, styleSel, draftBtn), h('p', { class: 'tl-note' }, newMsg),
       h('p', { class: 'tl-note' }, 'Claude reads this pull\'s digest, checks the story on the web and drafts a 4-minute spoken script. Market angle = what moved, why, what to watch. Teaching moment = the story as a worked example of one concept.'))],
+    doc: ['From HTML / PDF', h('div', null, h('div', { class: 'ep-new' }, h('label', { class: 'drop' }, dFile), dTitle),
+      h('div', { class: 'ep-new' }, h('label', null, dMin, ' minutes'), dNotes, h('label', { class: 'chk' }, dWeb, ' Claude may search the web')),
+      h('div', { class: 'ep-row' }, dBtn, dMsg),
+      h('p', { class: 'tl-note' }, 'Claude reads the page or PDF and writes a spoken script that describes it, not just reads it out. You review and approve the words before any audio is made.'))],
     own: ['My own script', h('div', null, h('div', { class: 'ep-new' }, pTitle, pTopic), pText, h('div', { class: 'ep-row' }, pBtn, pMsg))],
     file: ['Upload MP3 / MP4', h('div', null, h('div', { class: 'ep-new' }, uFile, uTitle, uTopic, uBtn), h('p', { class: 'tl-note' }, uMsg),
-      h('p', { class: 'tl-note' }, 'For a recording made anywhere else. ElevenLabs transcribes it, then Claude writes the summary, title (≤25) and description (≤40). An MP3 can then go to Generating MP4.'))],
+      h('p', { class: 'tl-note' }, 'For a recording made anywhere else. ElevenLabs transcribes it, then Claude writes the summary, title (≤25) and description (≤40). It can then become a video in Video.'))],
   };
   const seg = h('div', { class: 'seg', role: 'tablist', 'aria-label': 'How to start' });
   const wayBox = h('div', { class: 'seg-body' });
@@ -160,6 +182,7 @@
     const busy = ep.busy;
     if (!v) {
       put(editor, h('div', { class: 'ep-empty' }, busy === 'transcribing' ? 'Transcribing the recording… (about a minute per 10 minutes of audio)'
+        : busy && ep.style === 'doc' ? `Claude is reading ${(ep.doc && ep.doc.name) || 'the document'} and writing the script… (1–3 minutes)`
         : busy ? `Claude is reading the digest and checking the story on the web${ep.topic ? ' for ' + ep.topic : ''}… (1–3 minutes)` : 'No draft.'),
         ep.error ? h('p', { class: 'ep-err' }, 'Failed: ' + ep.error) : null);
       return;
@@ -186,6 +209,7 @@
     let ask = null;
     if (!ep.own_script) {
       const note = h('input', { class: 'ep-input', placeholder: 'What to change, e.g. "shorter Teaching Moment, open with the 777X"', 'aria-label': 'Revision note' });
+      const isDoc = ep.style === 'doc';
       const other = (ep.style || 'market') === 'market' ? 'teaching' : 'market';
       const regen = async (style) => {
         if (dirty && !confirm('Rewrite from the last saved version? Unsaved edits are lost.')) return;
@@ -193,7 +217,7 @@
       };
       ask = h('details', { class: 'ep-ask' }, h('summary', null, 'Ask Claude to change it'), h('div', { class: 'ep-row' }, note,
         h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => regen() }, busy === 'drafting' ? 'Rewriting…' : 'Rewrite'),
-        h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => regen(other) }, other === 'teaching' ? 'As Teaching moment' : 'As Market angle')));
+        isDoc ? null : h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => regen(other) }, other === 'teaching' ? 'As Teaching moment' : 'As Market angle')));
     }
     // audio / video
     const media = [];
@@ -202,7 +226,7 @@
     let audioStep;
     if (isFile) {
       audioStep = step(2, ep.has_video ? 'Recording (video)' : 'Recording', h('div', { class: 'ep-row' }, ...media,
-        h('span', { class: 'ep-msg' }, `${ep.uploaded.file} · ${(ep.uploaded.bytes / 1e6).toFixed(1)} MB${ep.has_audio ? ' · ready for Generating MP4' : ''}`)));
+        h('span', { class: 'ep-msg' }, `${ep.uploaded.file} · ${(ep.uploaded.bytes / 1e6).toFixed(1)} MB${ep.has_audio ? ' · ready for Video' : ''}`)));
     } else {
       const audioReady = approved && !dirty;
       const hasKeys = keys.elevenlabs_api_key && keys.elevenlabs_voice_id;
@@ -233,7 +257,7 @@
     put(editor,
       h('div', { class: 'ep-head' }, title, h('span', { class: 'ep-status ' + (busy ? 'busy' : ep.status) }, busy ? BUSY[busy] || 'Working…' : STATUS[ep.status]), verSel),
       h('div', { class: 'ep-meta' }, h('span', null, `${ep.name || ''} (${ep.topic || '–'})`), h('span', null, ep.date),
-        h('span', { class: 'ep-style' }, isFile ? 'Uploaded file' : ep.own_script ? 'Own script' : (ep.style || 'market') === 'teaching' ? 'Teaching moment' : 'Market angle'),
+        h('span', { class: 'ep-style' }, isFile ? 'Uploaded file' : ep.style === 'doc' ? 'From ' + ((ep.doc && ep.doc.name) || 'a document') : ep.own_script ? 'Own script' : (ep.style || 'market') === 'teaching' ? 'Teaching moment' : 'Market angle'),
         ep.run && ep.run.run_et ? h('span', null, `pull ${ep.run.run_et} ET`) : null, v.searches != null ? h('span', null, `${v.searches} web searches`) : null, count),
       v.why ? h('p', { class: 'ep-why' }, v.why) : null,
       ep.error ? h('p', { class: 'ep-err' }, 'Last step failed: ' + ep.error) : null,
@@ -278,5 +302,6 @@
   });
   bar.insertBefore(kBtn, quit); bar.insertBefore(kForm, quit);
 
+  window.TLEpisode = { open: (id) => open(id) };
   if (location.hash === '#episode') show(); else refresh();
 })();

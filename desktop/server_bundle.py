@@ -8,7 +8,7 @@ import urllib.request
 root, a = map(pathlib.Path, sys.argv[1:3])
 for d in ("web", "dashboard", "scoring", "config", "mp4gen/templates"):
     (a / d).mkdir(parents=True, exist_ok=True)
-for f in ("server.py", "episode.py", "supercast.py", "publish.py", "topiccard.py", "episode_prompt.md", "episode_prompt_teaching.md"):
+for f in ("server.py", "episode.py", "supercast.py", "publish.py", "topiccard.py", "episode_prompt.md", "episode_prompt_teaching.md", "episode_prompt_doc.md"):
     shutil.copy(root / "desktop" / f, a)
 for f in (root / "desktop" / "web").iterdir():
     shutil.copy(f, a / "web")

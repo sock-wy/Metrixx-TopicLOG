@@ -127,7 +127,7 @@ def listing():
                     "title": cur.get("title") or ep.get("topic"), "status": ep.get("status"), "busy": _busy.get(ep["id"]),
                     "versions": len(ep.get("versions", [])), "has_audio": bool(ep.get("audio")),
                     "publish": {k: (ep.get("publish") or {}).get(k) for k in ("title", "description")},
-                    "source": "file" if ep.get("uploaded") else "own" if ep.get("own_script") else "claude",
+                    "source": "file" if ep.get("uploaded") else "own" if ep.get("own_script") else "doc" if ep.get("doc") else "claude",
                     "style": "own" if ep.get("own_script") else ep.get("style") or "market"})
     return out
 
@@ -149,7 +149,8 @@ def candidates():
 
 
 # ------------------------------------------------------------------ Claude
-STYLES = {"market": ("episode_prompt.md", "Market"), "teaching": ("episode_prompt_teaching.md", "Teaching moment")}
+STYLES = {"market": ("episode_prompt.md", "Market"), "teaching": ("episode_prompt_teaching.md", "Teaching moment"),
+          "doc": ("episode_prompt_doc.md", "From a document")}
 
 
 def prompt_text(style="market"):
@@ -176,11 +177,12 @@ def _post(url, headers, body, timeout):
         raise RuntimeError(f"HTTP {e.code}: {msg}") from None
 
 
-def _claude(messages, keys, style="market"):
+def _claude(messages, keys, style="market", web=True):
     if not keys.get("anthropic_api_key"):
         raise RuntimeError("No Anthropic key. Set it with Keys… in the app bar.")
-    body = {"model": keys["claude_model"], "max_tokens": 8000, "system": prompt_text(style), "messages": messages,
-            "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 6}]}
+    body = {"model": keys["claude_model"], "max_tokens": 12000, "system": prompt_text(style), "messages": messages}
+    if web:
+        body["tools"] = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 6}]
     headers = {"Content-Type": "application/json", "x-api-key": keys["anthropic_api_key"], "anthropic-version": "2023-06-01"}
     for _ in range(3):  # a long search turn can pause; continue it
         data = json.loads(_post("https://api.anthropic.com/v1/messages", headers, body, timeout=300))
@@ -300,6 +302,73 @@ def new_pasted(title, script, topic=None):
     return eid
 
 
+def doc_text(name, data):
+    """Plain text of an uploaded HTML page or PDF, in reading order."""
+    ext = pathlib.Path(name or "").suffix.lower()
+    if ext == ".pdf":
+        try:
+            import pymupdf as fitz
+        except ImportError:
+            import fitz
+        with fitz.open(stream=data, filetype="pdf") as d:
+            return "\n\n".join(f"[Page {i + 1}]\n" + p.get_text() for i, p in enumerate(d))
+    import html as _html
+    h = data.decode("utf-8", "replace")
+    h = re.sub(r"(?is)<(script|style|svg|noscript)\b.*?</\1>", " ", h)
+    h = re.sub(r"(?i)<br\s*/?>", "\n", h)
+    h = re.sub(r"(?i)</(p|div|li|tr|h[1-6]|section|article|header|table|caption|ol|ul)>", "\n", h)
+    h = re.sub(r"(?i)</t[dh]>", " | ", h)
+    h = re.sub(r"(?i)<li[^>]*>", "- ", h)
+    h = _html.unescape(re.sub(r"<[^>]+>", " ", h))
+    h = re.sub(r"[ \t]+", " ", h)
+    return re.sub(r"\n\s*\n+", "\n\n", "\n".join(x.strip() for x in h.splitlines())).strip()
+
+
+def new_from_doc(name, data, title=None, minutes=4.0, notes="", web=False):
+    """Audio from an HTML page or a PDF: Claude reads the document and drafts a spoken script that describes it.
+    The draft stops for review like any other; approve, then make the MP3 in Jim's voice."""
+    ext = pathlib.Path(name or "").suffix.lower()
+    if ext not in (".html", ".htm", ".pdf"):
+        raise RuntimeError("Choose an .html or .pdf file.")
+    text = doc_text(name, data)
+    if len(text) < 200:
+        raise RuntimeError("Could not read enough text from that file (is it a scanned PDF?).")
+    minutes = min(15.0, max(1.0, float(minutes or 4)))
+    try:
+        from zoneinfo import ZoneInfo
+        et = dt.datetime.now(ZoneInfo("America/New_York"))
+    except Exception:
+        et = dt.datetime.now(dt.timezone(dt.timedelta(hours=-5)))
+    eid = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-doc"
+    ep = {"id": eid, "created": now(), "date": et.strftime("%Y-%m-%d"), "topic": None, "name": None, "run": None,
+          "status": "draft", "versions": [], "messages": None, "error": None, "style": "doc", "web": bool(web),
+          "doc": {"name": pathlib.Path(name).name, "chars": len(text), "minutes": minutes}}
+    save(ep)
+    (_path(eid) / ("source" + ext)).write_bytes(data)
+    _busy[eid] = "drafting"
+
+    def go():
+        keys = load_keys()
+        msg = (f"Document file: {pathlib.Path(name).name}\nTarget length: {minutes:g} minutes (about {round(minutes * 140)} words)\n"
+               + (f"Producer's angle: {notes.strip()}\n" if (notes or "").strip() else "")
+               + f"Episode date: {ep['date']}\n\nDOCUMENT TEXT:\n\n{text[:120000]}")
+        msgs = [{"role": "user", "content": msg}]
+        out = _parse(_claude(msgs, keys, "doc", web=bool(web)))
+        if (title or "").strip():
+            out["title"] = title.strip()
+        with _lock:
+            e = load(eid)
+            e["topic"] = (out.get("topic") or "").strip().upper()[:16] or None
+            e["name"] = out.get("name")
+            _add_version(e, _version_from(out, "claude", "from " + pathlib.Path(name).name))
+            e["messages"] = msgs[:1] + [{"role": "assistant", "content": json.dumps({k: out.get(k) for k in (
+                "topic", "name", "why", "title", "script", "frame", "sources", "checks")}, ensure_ascii=False)}]
+            e["error"] = None
+            save(e)
+    _run(eid, go)
+    return eid
+
+
 def regenerate(eid, note, style=None):
     """New version from Claude. style switches the episode to the other prompt (market <-> teaching) for this and later drafts."""
     ep = load(eid)
@@ -321,7 +390,7 @@ def regenerate(eid, note, style=None):
         msgs = ep["messages"][:1] + [{"role": "assistant", "content": prev},
                                      {"role": "user", "content": "Revision note: " + (note or "Write a fresh take; keep the facts.") +
                                       "\nReturn the full JSON object again."}]
-        out = _parse(_claude(msgs, keys, ep.get("style") or "market"))
+        out = _parse(_claude(msgs, keys, ep.get("style") or "market", web=ep.get("web", True)))
         with _lock:
             e = load(eid)
             _add_version(e, _version_from(out, "claude", note))
@@ -520,6 +589,17 @@ def new_upload(name, data, title=None, topic=None):
         _publish_quiet(eid)
     _run(eid, go)
     return eid
+
+
+def delete(eid):
+    """Remove an episode for good: its folder and its MP3 copy in Topic Log Data/audio."""
+    if _busy.get(eid):
+        raise RuntimeError("Busy; wait for the current step.")
+    ep = load(eid)
+    f = (ep.get("audio") or {}).get("file")
+    if f:
+        (_out("audio") / f).unlink(missing_ok=True)
+    shutil.rmtree(_path(eid), ignore_errors=True)
 
 
 def media_path(eid):

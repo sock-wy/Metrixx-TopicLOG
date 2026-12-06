@@ -1,6 +1,6 @@
-// Generating MP4 tab (Apps): one New video form with three sources, one Videos list.
-// Charts (episode or MP3 + script -> scene images) use /api/mp4/ and Topic Log Data/episodes;
-// pages (HTML / PDF, or MP3 shown over a page) use the MP4 Maker in maker.js (/api/mkr/) and Topic Log Data/videos.
+// Video (Apps): one New video form with two sources, one Videos list.
+// From an episode (its MP3 + approved script -> chart scenes) uses /api/mp4/ and Topic Log Data/episodes;
+// from an HTML page or PDF (upload -> review the script -> make the video) uses the MP4 Maker in maker.js (/api/mkr/) and Topic Log Data/videos.
 (function () {
   const root = document.getElementById('dash-root');
   const tabs = root && root.querySelector('.tl-tabs');
@@ -26,7 +26,7 @@
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
   // ---------------------------------------------------------------- tab + page
-  const tab = h('button', { class: 'tl-tab', role: 'tab', id: 'tab-mp4', 'data-ep': 'mp4', 'data-group': 'apps', 'aria-selected': 'false' }, 'Generating MP4');
+  const tab = h('button', { class: 'tl-tab', role: 'tab', id: 'tab-mp4', 'data-ep': 'mp4', 'data-group': 'apps', 'aria-selected': 'false' }, 'Video');
   tabs.append(tab);
   const page = h('section', { class: 'tl-page', id: 'mp4', role: 'tabpanel', 'aria-labelledby': 'tab-mp4', hidden: true });
   [...root.querySelectorAll('.tl-page')].pop().after(page);
@@ -40,47 +40,46 @@
   tab.addEventListener('click', show);
   tabs.addEventListener('click', (e) => { const b = e.target.closest('.tl-tab'); if (b && b !== tab) { page.hidden = true; tab.setAttribute('aria-selected', 'false'); } });
 
-  // ---------------------------------------------------------------- new video (one form, three sources)
-  // the three sources as one segmented control, like Episode → New episode
-  const SOURCES = { episode: 'MYCAST episode', mp3: 'MP3 + script', page: 'HTML page or PDF' };
-  const srcSel = { value: 'episode' };
+  // ---------------------------------------------------------------- new video (one form, two sources)
+  const SOURCES = { page: 'HTML page or PDF', episode: 'From an episode' };
+  const srcSel = { value: 'page' };
   const seg = h('div', { class: 'seg', role: 'tablist', 'aria-label': 'Source' });
   for (const [k, label] of Object.entries(SOURCES)) seg.append(h('button', { type: 'button', 'data-k': k, 'aria-pressed': 'false', onclick: () => { srcSel.value = k; srcChanged(); } }, label));
   const epSel = h('select', { 'aria-label': 'Episode with audio' });
-  const mp3In = h('input', { type: 'file', accept: '.mp3,audio/mpeg', 'aria-label': 'MP3 file' });
-  const mdIn = h('input', { type: 'file', accept: '.md,.txt,text/plain,text/markdown', 'aria-label': 'Script file' });
-  const visIn = h('input', { type: 'file', accept: '.html,.htm,.pdf', 'aria-label': 'Page or PDF to show' });
   const pageIn = h('input', { type: 'file', accept: '.html,.htm,.pdf', 'aria-label': 'HTML page or PDF' });
   const titleIn = h('input', { class: 'ep-input', placeholder: 'Title (optional)', 'aria-label': 'Title' });
   const minIn = h('input', { type: 'number', value: '3', min: '0.5', max: '10', step: '0.5', style: 'width:5rem', 'aria-label': 'Minutes' });
   const webIn = h('input', { type: 'checkbox', checked: true });
   const notesIn = h('input', { class: 'ep-input', placeholder: 'Angle (optional), e.g. "focus on AI stocks and the Fed"', 'aria-label': 'Angle for Claude' });
-  const ownIn = h('textarea', { rows: '4', class: 'mkr-ta', placeholder: 'Optional: paste your own narration; Claude only splits it across the images.' });
+  const ownIn = h('textarea', { rows: '4', class: 'mkr-ta', placeholder: 'Optional: paste your own narration; Claude only splits it across the pages.' });
   const msg = h('span', { class: 'tl-note' });
   const keysLine = h('p', { class: 'tl-note' });
   const read = (f, how) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r[how](f); });
   const b64 = async (f) => ({ name: f.name, b64: String(await read(f, 'readAsDataURL')).split(',')[1] });
   const rows = {
     episode: h('div', null, h('div', { class: 'mp4-row' }, h('b', null, 'Episode'), epSel)),
-    mp3: h('div', null,
-      h('div', { class: 'mp4-row' }, h('b', null, 'MP3'), mp3In, h('b', null, 'Script'), mdIn),
-      h('div', { class: 'mp4-row' }, h('b', null, 'Show instead'), visIn, h('span', { class: 'tl-note' }, 'optional HTML / PDF on screen; leave empty for chart scenes'))),
     page: h('div', null,
-      h('div', { class: 'mp4-row' }, h('b', null, 'File'), pageIn),
+      h('div', { class: 'mp4-row' }, h('b', null, 'File'), h('label', { class: 'drop' }, pageIn)),
       h('div', { class: 'mp4-row' }, h('b', null, 'Length'), h('label', null, minIn, ' minutes'), h('label', null, webIn, ' Claude may search the web for today\'s context')),
       h('div', { class: 'mp4-row' }, h('b', null, 'Angle'), notesIn),
       h('details', { class: 'mkr-own' }, h('summary', null, 'Use my own script instead'), ownIn)),
   };
   const HELP = {
-    episode: 'An approved episode with audio (from the Episode tab, including uploaded MP3s) → Claude plans scenes → prices and checks → chart images → you review → Shotstack.',
-    mp3: 'Your MP3 + the script it reads. Without a page: chart scenes. With an HTML page or PDF: its screenshots, timed to the recording.',
-    page: 'Screenshots of every tab / page → Claude writes the narration → you edit it → Jim\'s voice → captions → Shotstack.',
+    episode: 'An episode with audio from Audio (made here or uploaded). Claude plans the scenes, checks the prices and draws chart images; you review them before rendering.',
+    page: 'Topic Log captures every tab or page and Claude writes the narration. You review and edit the script; only then are the voice and video made.',
   };
+  const FLOW = {
+    page: ['Upload the page', 'Review the script', 'Make the video'],
+    episode: ['Pick the episode', 'Review the scenes', 'Render'],
+  };
+  const flow = h('ol', { class: 'stepper' });
   const help = h('p', { class: 'tl-note' });
   function srcChanged() {
     seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === srcSel.value ? 'true' : 'false'));
     for (const [k, el] of Object.entries(rows)) el.hidden = k !== srcSel.value;
-    help.textContent = HELP[srcSel.value] + ' Nothing is paid for until you render.';
+    go.textContent = srcSel.value === 'page' ? 'Start · write the script' : 'Start · plan the scenes';
+    help.textContent = HELP[srcSel.value] + ' Nothing is paid for until the last step.';
+    put(flow, FLOW[srcSel.value].map((t, i) => h('li', { class: i === 0 ? 'now' : '' }, h('span', { class: 'n' }, String(i + 1)), t)));
   }
   const go = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
     msg.textContent = 'Starting…'; go.disabled = true;
@@ -89,12 +88,6 @@
       if (src === 'episode') {
         if (!epSel.value) throw new Error('No episode with audio yet.');
         cur = 'c:' + (await api('start', { episode: epSel.value })).job;
-      } else if (src === 'mp3') {
-        const a = mp3In.files[0], sf = mdIn.files[0], v = visIn.files[0];
-        if (!a || !sf) throw new Error('Choose both the MP3 and the script.');
-        const script = await read(sf, 'readAsText');
-        if (v && window.TLMaker) cur = 'n:' + (await window.TLMaker.start({ main: await b64(a), script, visual: await b64(v), title: titleIn.value })).id;
-        else cur = 'c:' + (await api('start', { audio_b64: await read(a, 'readAsDataURL'), audio_name: a.name, script, script_name: sf.name })).job;
       } else {
         const f = pageIn.files[0];
         if (!f) throw new Error('Choose an HTML page or a PDF.');
@@ -104,10 +97,10 @@
       await refresh();
     } catch (e) { msg.textContent = e.message; }
     go.disabled = false;
-  } }, 'Start');
+  } }, 'Start · write the script');
   const newCard = h('div', { class: 'tl-card' },
     h('div', { class: 'card-head' }, h('h3', null, 'New video'), seg),
-    help, rows.episode, rows.mp3, rows.page,
+    flow, help, rows.page, rows.episode,
     h('div', { class: 'mp4-row' }, h('b', null, 'Title'), titleIn),
     h('div', { class: 'mp4-row' }, go, msg),
     h('details', { class: 'keys-note' }, h('summary', null, 'Keys and folders'), keysLine));
@@ -118,7 +111,7 @@
 
   // ---------------------------------------------------------------- data
   let narrated = [];
-  const KIND = { html: 'Page', pdf: 'PDF', mp3: 'MP3 + page' };
+  const KIND = { html: 'Page', pdf: 'PDF', mp3: 'MP3 + page' };  // mp3 = older videos made before that source was removed
   async function refresh() {
     try { data = await api('jobs'); } catch (e) { put(list, h('p', { class: 'tl-note' }, e.message)); return; }
     try { narrated = window.TLMaker ? (await window.TLMaker.list()) : []; } catch (e) { narrated = []; }
@@ -148,7 +141,8 @@
       const s = (j.steps || {})[k] || {};
       return h('li', { class: 'st-' + (s.status || 'todo') }, h('b', null, label), s.msg ? h('span', null, ' · ' + s.msg) : null);
     }));
-    const kids = [h('h3', null, j.title || j.folder), h('p', { class: 'tl-note' }, `${STATUS[j.status] || j.status} · folder ${data.root}/${j.folder}`), steps];
+    const at = j.status === 'done' ? 3 : ['rendering'].includes(j.status) || (j.status === 'error' && (j.steps || {}).upload) ? 2 : j.status === 'review' || j.scenes ? 1 : 0;
+    const kids = [window.TLStepper(FLOW.episode, at, j.status === 'done'), h('h3', null, j.title || j.folder), h('p', { class: 'tl-note' }, `${STATUS[j.status] || j.status} · folder ${data.root}/${j.folder}`), steps];
     if (j.status === 'error') {
       kids.push(h('p', { class: 'mp4-err' }, j.error || 'Stopped.'),
         h('button', { class: 'btn', type: 'button', onclick: async () => { await api(j.steps && j.steps.upload ? 'render' : 'retry', { job: j.folder }); refresh(); } }, 'Retry'));
@@ -179,5 +173,6 @@
     kids.push(h('div', { class: 'mp4-row' }, h('button', { class: 'btn', type: 'button', onclick: () => api('open', { job: j.folder, what: 'folder' }) }, 'Open folder')));
     put(detail, h('div', { class: 'tl-card' }, kids));
   }
+  window.TLVideo = { select: (key) => { cur = key; refresh(); } };
   if (location.hash === '#mp4') show();
 })();

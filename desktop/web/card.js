@@ -42,7 +42,7 @@
     } catch (e) { msg.textContent = e.message; }
   };
   page.append(h('div', { class: 'tl-card' },
-    h('div', { class: 'card-head' }, h('h3', null, 'Topic card'),
+    h('div', { class: 'card-head' }, h('h3', null, 'Choose a topic'),
       h('span', { class: 'tl-note' }, 'One topic from the latest pull. The card is short; the Excel has everything on the topic plus the whole market.')),
     h('div', { class: 'ep-new' }, find, sel,
       h('button', { class: 'btn primary', type: 'button', onclick: exp('html') }, 'Download card (HTML)'),

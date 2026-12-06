@@ -631,6 +631,10 @@ class Handler(SimpleHTTPRequestHandler):
                     if len(script.strip()) < 40 or len(mp3) < 1000:
                         raise ValueError("Choose the MP3 and the script (.md or .txt) first.")
                 job = mp4.create(out_dir("episodes"), script, mp3, name)
+                if body.get("episode"):
+                    st = json.loads((job / "job.json").read_text(encoding="utf-8"))
+                    st["from_episode"] = body["episode"]
+                    (job / "job.json").write_text(json.dumps(st, indent=1), encoding="utf-8")
                 if body.get("episode") and ep.get("publish", {}).get("title"):
                     (job / "publish.json").write_text(json.dumps(ep["publish"], indent=1), encoding="utf-8")
                 self._mp4_run(job.name, lambda: mp4.prepare(job, keys, digest))
@@ -782,6 +786,79 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": str(e)}, 400)
         return self._json({"error": "unknown"}, 404)
 
+    # ---------------------------------------------------------------- Library: every MP3 and MP4 in one list
+    def _lib_list(self):
+        def size(p):
+            try:
+                return sum(f.stat().st_size for f in pathlib.Path(p).rglob("*") if f.is_file()) if pathlib.Path(p).is_dir() else pathlib.Path(p).stat().st_size
+            except OSError:
+                return 0
+        rec = sc._record(OUT) if hasattr(sc, "_record") else {}
+        charts = mp4.jobs(out_dir("episodes")) if mp4 else []
+        by_ep = {}
+        for j in charts:
+            if j.get("from_episode"):
+                by_ep.setdefault(j["from_episode"], []).append("c:" + j["folder"])
+        items = []
+        for e in episode.listing():
+            if not e.get("has_audio"):
+                continue
+            ep = episode.load(e["id"])
+            f = (ep.get("audio") or {}).get("file")
+            sup = (rec.get(f) or {}).get("status") if f else None
+            items.append({"key": "a:" + e["id"], "kind": "audio", "id": e["id"], "title": (e.get("publish") or {}).get("title") or e.get("title") or e["id"],
+                          "subtitle": e.get("title"), "date": e.get("date") or (e.get("created") or "")[:10], "created": e.get("created"),
+                          "source": {"claude": "Topic draft", "own": "Own script", "file": "Uploaded", "doc": "HTML / PDF"}.get(e.get("source"), e.get("source")),
+                          "topic": e.get("topic"), "status": e.get("status"), "published": sup in ("uploaded", "published"), "supercast": sup,
+                          "file": f, "bytes": size(episode._path(e["id"])), "url": f"/api/ep/{e['id']}/audio.mp3", "links": by_ep.get(e["id"], []),
+                          "open": {"tab": "episode", "id": e["id"]}})
+        for j in charts:
+            items.append({"key": "c:" + j["folder"], "kind": "video", "id": j["folder"], "title": (j.get("publish") or {}).get("title") or j.get("title") or j["folder"],
+                          "subtitle": j.get("title"), "date": j["folder"][:10], "created": j.get("created"), "source": "Charts from audio",
+                          "topic": j.get("slug"), "status": j.get("status"), "published": False, "supercast": None, "file": j.get("video"),
+                          "bytes": size(out_dir("episodes") / j["folder"]),
+                          "url": f"/api/mp4/file/{urllib.parse.quote(j['folder'])}/{urllib.parse.quote(j['video'])}" if j.get("video") else None,
+                          "links": ["a:" + j["from_episode"]] if j.get("from_episode") else [], "open": {"tab": "mp4", "id": "c:" + j["folder"]}})
+        if mkr is not None:
+            root = out_dir("videos")
+            for d in sorted(root.iterdir(), reverse=True) if root.exists() else []:
+                st = mkr.rj(d / "job.json") if d.is_dir() else None
+                if not st:
+                    continue
+                items.append({"key": "n:" + d.name, "kind": "video", "id": d.name, "title": st.get("title") or d.name, "subtitle": None,
+                              "date": d.name[:10], "created": st.get("created"), "source": {"html": "HTML page", "pdf": "PDF", "mp3": "MP3 over a page"}.get(st.get("mode"), st.get("mode")),
+                              "topic": None, "status": st.get("status"), "published": False, "supercast": None, "file": st.get("video"),
+                              "bytes": size(d), "url": f"/api/mkr/file/{urllib.parse.quote(d.name)}/{urllib.parse.quote(st['video'])}" if st.get("video") else None,
+                              "links": [], "open": {"tab": "mp4", "id": "n:" + d.name}})
+        items.sort(key=lambda x: (x.get("created") or x.get("date") or ""), reverse=True)
+        return {"items": items, "bytes": sum(i["bytes"] for i in items),
+                "disk": dict(zip(("total", "used", "free"), shutil.disk_usage(str(OUT)))) if OUT.exists() else None}
+
+    def _lib_delete(self, keys):
+        done, failed = [], []
+        for k in keys or []:
+            kind, _, ident = str(k).partition(":")
+            try:
+                if kind == "a":
+                    episode.delete(ident)
+                elif kind == "c":
+                    d = self._mp4_job(ident)
+                    if _mp4_busy.get(d.name):
+                        raise ValueError("still working")
+                    shutil.rmtree(d)
+                elif kind == "n":
+                    self._mkr_ready()
+                    d = self._mkr_dir(ident)
+                    if _mp4_busy.get("mkr:" + d.name):
+                        raise ValueError("still working")
+                    shutil.rmtree(d)
+                else:
+                    raise ValueError("unknown item")
+                done.append(k)
+            except Exception as e:
+                failed.append({"key": k, "error": str(e)})
+        return {"deleted": done, "failed": failed}
+
     def _ep_get(self, rest):
         try:
             if rest == "list":
@@ -823,6 +900,12 @@ class Handler(SimpleHTTPRequestHandler):
             if rest == "keys":
                 episode.save_keys(body)
                 return self._json(episode.keys_status())
+            if rest == "fromdoc":  # an HTML page or PDF: Claude drafts a spoken script that describes it -> review -> MP3
+                import base64
+                f = body.get("file") or {}
+                return self._json({"id": episode.new_from_doc(f.get("name"), base64.b64decode(str(f.get("b64") or "").split(",")[-1]),
+                                                              body.get("title"), body.get("minutes") or 4, body.get("notes") or "",
+                                                              bool(body.get("web")))})
             if rest == "upload":  # an MP3 / MP4 from elsewhere: transcribe -> publish info (and usable in Generating MP4)
                 import base64
                 f = body.get("file") or {}
@@ -922,6 +1005,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self._mp4_get(self.path.split("?")[0][len("/api/mp4/"):])
         if self.path.startswith("/api/mkr/"):
             return self._mkr_get(self.path.split("?")[0][len("/api/mkr/"):])
+        if self.path.split("?")[0] == "/api/lib/list":
+            try:
+                return self._json(self._lib_list())
+            except Exception as e:
+                return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         if self.path.startswith("/api/sc/"):
             if EDITION == "customer":
                 return self._json({"error": "not in this edition"}, 404)
@@ -960,6 +1048,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._mp4_post(self.path[len("/api/mp4/"):], body)
         if self.path.startswith("/api/mkr/"):
             return self._mkr_post(self.path[len("/api/mkr/"):], body)
+        if self.path == "/api/lib/delete":
+            return self._json(self._lib_delete(body.get("keys")))
         if self.path.startswith("/api/sc/"):
             if EDITION == "customer":
                 return self._json({"error": "not in this edition"}, 404)

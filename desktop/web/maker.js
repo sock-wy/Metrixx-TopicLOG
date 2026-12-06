@@ -34,23 +34,27 @@
     const opts = (sel) => shots.map((x) => `<option value="${esc(x.id)}"${x.id === sel ? ' selected' : ''}>${esc(x.id + ' · ' + x.label)}</option>`).join('');
     const editable = !working && ['review', 'done', 'error'].includes(s.status) && sc.segments.length;
     const segRow = (x) => `<div class="mkr-seg"><div><img src="${file(s.id, 'shots/' + x.shot + '.png')}" alt=""><select aria-label="Image">${opts(x.shot)}</select></div><textarea rows="4" aria-label="Narration">${esc(x.text)}</textarea><button type="button" class="mkr-x" title="Remove this part">×</button></div>`;
+    const at = s.status === 'done' ? 3 : s.status === 'rendering' || (s.status === 'error' && s.video_tried) ? 2 : editable || s.status === 'review' ? 1 : 0;
+    const label = s.mode === 'mp3' ? ['Upload', 'Match pages', 'Make the video'] : ['Upload the page', 'Review the script', 'Make the video'];
     box.innerHTML = `<div class="tl-card">
+      <div class="mkr-stepper"></div>
       <h3>${esc(s.title)}</h3>
       <p class="tl-note">${esc(KIND[s.mode] || s.mode)} · ${esc(working ? 'Working…' : (LABEL[s.status] || s.status))}</p>
       <pre class="mkr-log">${esc((s.log || []).slice(-12).join('\n'))}</pre>
       ${s.status === 'error' ? `<p class="mp4-err">${esc(s.error || 'Stopped.')}</p>` : ''}
       ${s.video ? `<video class="mp4-video" controls preload="metadata" src="${file(s.id, encodeURIComponent(s.video))}?t=${Date.now()}"></video>` : ''}
       ${editable ? `<hr class="mkr-hr">
-      <div class="mp4-row" style="justify-content:space-between"><b>Script</b><span class="tl-note" id="mkr-wc">${words} words · about ${(words / WPM).toFixed(1)} min</span></div>
+      <div class="mp4-row" style="justify-content:space-between"><b>Step 2 · Review the script</b><span class="tl-note" id="mkr-wc">${words} words · about ${(words / WPM).toFixed(1)} min</span></div>
       ${s.mode === 'mp3' ? '<p class="tl-note">Keep the words exactly as the recording says them; you can change which image shows with each part.</p>' : ''}
       <div class="mp4-row"><b>Title on screen</b><input class="ep-input" id="mkr-stitle" value="${esc(sc.title || '')}"></div>
       <div id="mkr-segs">${sc.segments.map(segRow).join('')}</div>
       <div class="mp4-row"><button class="btn" type="button" id="mkr-add">+ Add a part</button><button class="btn" type="button" id="mkr-save">Save script</button><span class="tl-note" id="mkr-saved"></span></div>
       ${s.mode !== 'mp3' ? `<details class="mkr-own"><summary>Ask Claude to rewrite</summary>
         <div class="mp4-row"><input class="ep-input" id="mkr-rnotes" placeholder="e.g. shorter, more on gold, fewer numbers"><label><input type="number" id="mkr-rmin" value="${Math.max(0.5, words / WPM).toFixed(1)}" step="0.5" style="width:5rem"> min</label><button class="btn" type="button" id="mkr-rw">Rewrite</button></div></details>` : ''}
-      <div class="mp4-row"><button class="btn primary" type="button" id="mkr-render">${s.video ? 'Make the video again' : 'Make video'}</button><span class="tl-note">Saves the script, records the voice, renders on Shotstack (uses credits, about 3–6 minutes).</span></div>` : ''}
+      <div class="mp4-row mkr-go"><b>Step 3</b><button class="btn primary" type="button" id="mkr-render">${s.video ? 'Make the video again' : 'Make video'}</button><span class="tl-note">Saves the script, records the voice, renders on Shotstack (uses credits, about 3–6 minutes).</span></div>` : ''}
       <div class="mp4-row">${s.video ? '<button class="btn" type="button" data-open="video">Show MP4 in folder</button>' : ''}<button class="btn" type="button" data-open="folder">Open folder</button>${working ? '' : '<button class="btn" type="button" id="mkr-del">Delete</button>'}</div>
     </div>`;
+    box.querySelector('.mkr-stepper').replaceWith(window.TLStepper(label, at, s.status === 'done' && !working));
     box.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => api(`job/${encodeURIComponent(s.id)}/open`, { what: b.dataset.open }).catch(() => {})));
     const del = box.querySelector('#mkr-del');
     if (del) del.addEventListener('click', async () => {
@@ -86,6 +90,13 @@
       try { await save(); await api(`job/${encodeURIComponent(s.id)}/render`, {}); lastKey = null; draw(box, id, onChange); if (onChange) onChange(); } catch (e) { alert(e.message); }
     });
   }
+
+  // shared 3-step indicator: steps = labels, at = index of the current step, done = all finished
+  window.TLStepper = (steps, at, done) => {
+    const ol = document.createElement('ol'); ol.className = 'stepper';
+    ol.innerHTML = steps.map((t, i) => `<li class="${done || i < at ? 'done' : i === at ? 'now' : ''}"><span class="n">${done || i < at ? '✓' : i + 1}</span>${esc(t)}</li>`).join('');
+    return ol;
+  };
 
   window.TLMaker = {
     list: async () => (await api('jobs')).jobs,
