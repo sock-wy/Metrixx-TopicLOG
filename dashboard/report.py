@@ -91,46 +91,126 @@ DIFF_TITLE = ("Entered the top 10", "Left the top 10", "Biggest moves (top 20)")
 
 
 def _xlsx(t, path):
+    """Ranking export in the dark Metrixx look (same as the topic card workbook): near-black paper, plum headers, light ink."""
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.chart.axis import ChartLines
+    from openpyxl.chart.shapes import GraphicalProperties
+    from openpyxl.chart.text import RichText, Text
+    from openpyxl.chart.title import Title
+    from openpyxl.drawing.line import LineProperties
+    from openpyxl.drawing.text import CharacterProperties, Font as DFont, Paragraph, ParagraphProperties, RegularTextRun, RichTextProperties
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
+    COVER, PAPER, PANEL, PLUM, PLUMINK, STRIPE, RULE, INK, MUTED = (
+        "1D1E20", "18191B", "222326", "96519E", "CE98D5", "26272B", "36373C", "F3F0F5", "A9A7B0")
+    F = lambda **k: Font(name="Arial", **({"color": INK} | k))
+    fill = lambda col: PatternFill("solid", fgColor=col)
+    thin = Border(bottom=Side(style="thin", color=RULE))
+    FMT = {"Score": "0.00", "Price": "#,##0.00", "24h %": "+0.00;-0.00", "Before": "0.00", "After": "0.00", "Change": "+0.00;-0.00",
+           "Attention (pts)": "+0.0;-0.0", "Price & volume (pts)": "+0.0;-0.0", "Money (pts)": "+0.0;-0.0", "Places": "+0;-0", "Places gained": "+0;-0"}
+    WIDE = {"Name": 28, "Topic": 12, "Category": 16, "Angle": 22, "Driven by": 16, "Pull (ET)": 18, "Pick of record": 14}
     wb = Workbook()
-    ws = wb.active
-    ws.title = "About"
-    head = Font(bold=True, color="FFFFFF")
-    fill = PatternFill("solid", fgColor="1D1F24")
-    for r in (["Topic Log ranking export"], [f"Pull: {t['run_ct']} CT ({t['run_et']} ET)"],
-              [f"History: {t['changes'].get('pulls', 0)} pulls over {t['changes'].get('days', 0)} days, "
-               f"{t['changes'].get('first_et', '')} to {t['changes'].get('last_et', '')} ET"],
-              ["Ranking of record: pick_rank (w2). Rank changes compare the top 10."], [], [DISCLAIMER]):
-        ws.append(r)
-    ws["A1"].font = Font(bold=True, size=14)
-    ws.column_dimensions["A"].width = 110
 
-    def table(ws, header, rows, start=1):
+    def band(ws, title, sub, ncols=10):
+        for row in (1, 2, 3):
+            for j in range(1, max(ncols, 8) + 1):
+                ws.cell(row=row, column=j).fill = fill(COVER)
+        ws.cell(row=1, column=1, value="metrixx · Topic Log").font = F(bold=True, size=10, color=PLUMINK)
+        ws.cell(row=2, column=1, value=title).font = F(bold=True, size=16, color="FFFFFF")
+        ws.cell(row=3, column=1, value=sub).font = F(size=10, color=MUTED)
+        ws.row_dimensions[2].height = 26
+        ws.sheet_view.showGridLines = False
+        ws.sheet_properties.tabColor = PLUM
+
+    def table(ws, header, rows, top):
         for j, h in enumerate(header, 1):
-            c = ws.cell(row=start, column=j, value=h)
-            c.font, c.fill, c.alignment = head, fill, Alignment(wrap_text=True)
-        for i, r in enumerate(rows, start + 1):
+            c = ws.cell(row=top, column=j, value=h)
+            c.font, c.fill, c.alignment = F(bold=True, color="FFFFFF", size=10), fill(PLUM), Alignment(wrap_text=True, vertical="center")
+        ws.row_dimensions[top].height = 22
+        for i, r in enumerate(rows, top + 1):
             for j, v in enumerate(r, 1):
-                ws.cell(row=i, column=j, value=v)
-        return start + len(rows) + 2
+                c = ws.cell(row=i, column=j, value=v)
+                c.font, c.border, c.fill = F(size=10, bold=(j == 2 and header[1] == "Topic")), thin, fill(STRIPE if (i - top) % 2 == 0 else PANEL)
+                c.alignment = Alignment(vertical="top")
+                f = FMT.get(header[j - 1]) if j <= len(header) else None
+                if f and isinstance(v, (int, float)):
+                    c.number_format = f
+                if isinstance(v, (int, float)) and header[j - 1] in ("24h %", "Change", "Places", "Places gained") and v:
+                    c.font = F(size=10, color="6FD9A2" if v > 0 else "F08A80")
+        for j, h in enumerate(header, 1):
+            col = ws.column_dimensions[get_column_letter(j)]
+            col.width = max(col.width or 0, WIDE.get(h, 14))
+        return top + len(rows)
 
+    # ---- Overview
+    ws = wb.active
+    ws.title = "Overview"
+    ch_ = t["changes"]
+    band(ws, "Topic Log ranking", f"Pull {t['run_ct']} CT ({t['run_et']} ET)", 12)
+    lines = [f"History: {ch_.get('pulls', 0)} pulls over {ch_.get('days', 0)} days, {ch_.get('first_et', '')} to {ch_.get('last_et', '')} ET.",
+             "Ranking of record: pick rank (w2). The afternoon pull (16:15 ET) is the pick of record; earlier pulls are previews.",
+             "Rank changes compare the top 10. Each tab is one view of this pull."]
+    for k, line in enumerate(lines, 5):
+        ws.cell(row=k, column=1, value=line).font = F(size=10.5)
+    sheets = {x[0]: x for x in t["sheets"]}
+    o = sheets.get("Overall")
+    top = 10
+    if o and o[2]:
+        ws.cell(row=top - 1, column=1, value="TOP 10 AT THIS PULL").font = F(bold=True, size=9, color=PLUMINK)
+        last = table(ws, o[1], o[2][:10], top)
+        ws.cell(row=last + 2, column=1, value=DISCLAIMER).font = F(size=8, italic=True, color=MUTED)
+        # chart: score of the top 15
+        n = min(15, len(o[2]))
+        cd = wb.create_sheet("_chart")
+        for k, r in enumerate(o[2][:n], 1):
+            cd.cell(row=k, column=1, value=f"#{r[0]} {r[1]}")
+            cd.cell(row=k, column=2, value=r[4])
+        cd.sheet_state = "hidden"
+        bc = BarChart()
+        bc.type, bc.height, bc.width, bc.legend = "bar", 9, 18, None
+        bc.add_data(Reference(cd, min_col=2, min_row=1, max_row=n))
+        bc.set_categories(Reference(cd, min_col=1, min_row=1, max_row=n))
+        bc.series[0].graphicalProperties = GraphicalProperties(solidFill=PLUM, ln=LineProperties(noFill=True))
+        cp = CharacterProperties(sz=1200, b=True, solidFill=INK, latin=DFont(typeface="Arial"))
+        bc.title = Title(tx=Text(rich=RichText(bodyPr=RichTextProperties(), p=[Paragraph(pPr=ParagraphProperties(defRPr=cp), r=[RegularTextRun(rPr=cp, t=f"Score of the top {n} (0 to 1)")])])), overlay=False)
+        bc.graphical_properties = GraphicalProperties(solidFill=PANEL, ln=LineProperties(solidFill=RULE))
+        bc.plot_area.graphicalProperties = GraphicalProperties(solidFill=PANEL, ln=LineProperties(noFill=True))
+        ax_t = CharacterProperties(sz=900, solidFill=MUTED, latin=DFont(typeface="Arial"))
+        for ax in (bc.x_axis, bc.y_axis):
+            ax.txPr = RichText(bodyPr=RichTextProperties(), p=[Paragraph(pPr=ParagraphProperties(defRPr=ax_t), endParaRPr=ax_t)])
+            ax.graphicalProperties = GraphicalProperties(ln=LineProperties(solidFill=RULE))
+            ax.delete = False
+        bc.y_axis.majorGridlines = ChartLines(spPr=GraphicalProperties(ln=LineProperties(solidFill="2C2D31")))
+        bc.y_axis.scaling.min, bc.y_axis.scaling.max, bc.y_axis.numFmt = 0, 1, "0.0"
+        bc.x_axis.scaling.orientation = "maxMin"
+        ws.add_chart(bc, f"A{last + 4}")
+
+    # ---- one sheet per view
     for sheet in t["sheets"]:
         ws = wb.create_sheet(sheet[0][:31])
         if sheet[1] is None:  # a diff: three blocks
             d = sheet[3] or {}
-            ws.append([f"{d.get('from_et', '–')} ET → {d.get('to_et', '–')} ET" + (f" · top-10 turnover {d['turnover']:.0%}" if d.get("turnover") is not None else "")])
-            ws["A1"].font = Font(bold=True)
-            row = 3
+            band(ws, "Rank changes · " + sheet[0].lower(), f"{d.get('from_et', '–')} ET → {d.get('to_et', '–')} ET"
+                 + (f" · top-10 turnover {d['turnover']:.0%}" if d.get("turnover") is not None else ""), 6)
+            row = 5
             for title, h, rows in zip(DIFF_TITLE, DIFF_HEAD, sheet[2] or ([], [], [])):
-                ws.cell(row=row, column=1, value=title).font = Font(bold=True)
-                row = table(ws, h, rows or [["none"]], row + 1)
+                ws.cell(row=row, column=1, value=title).font = F(bold=True, size=11, color=PLUMINK)
+                row = table(ws, h, rows or [["none"]], row + 1) + 2
         else:
-            table(ws, sheet[1], sheet[2])
-            ws.freeze_panes = "A2"
-        for j in range(1, 11):
-            ws.column_dimensions[get_column_letter(j)].width = 26 if j in (2, 3) else 14
+            band(ws, sheet[0], f"Pull {t['run_ct']} CT ({t['run_et']} ET)", len(sheet[1]))
+            table(ws, sheet[1], sheet[2], 5)
+            ws.freeze_panes = "A6"
+
+    for w in wb.worksheets:  # dark paper everywhere, including empty cells around the tables
+        if w.sheet_state == "hidden":
+            continue
+        for row in w.iter_rows(min_row=1, max_row=max(w.max_row + 40, 80), max_col=max(w.max_column + 6, 16)):
+            for c in row:
+                if c.fill.fill_type is None:
+                    c.fill = fill(PAPER)
+                    if c.font.color is None:
+                        c.font = F(size=c.font.sz or 10)
     wb.save(path)
 
 
