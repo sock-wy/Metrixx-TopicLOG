@@ -73,7 +73,7 @@
 
   // ---------------------------------------------------------------- Library
   const fmtSize = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(0) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB';
-  const fmtDate = (d) => { if (!d) return '–'; const x = new Date(d.length <= 10 ? d + 'T12:00:00' : d); return isNaN(x) ? d : x.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }); };
+  const fmtDate = (d) => { if (!d) return '–'; const x = new Date(d.length <= 10 ? d + 'T12:00:00' : d); return isNaN(x) ? '–' : x.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }); };
   const STATUS = { draft: ['Draft', 'muted'], approved: ['Approved', 'muted'], audio: ['Ready', 'ok'], discarded: ['Discarded', 'muted'], done: ['Ready', 'ok'],
     review: ['Needs review', 'warn'], error: ['Stopped', 'bad'], queued: ['Working', 'warn'], running: ['Working', 'warn'], rendering: ['Rendering', 'warn'],
     capturing: ['Working', 'warn'], writing: ['Writing', 'warn'], new: ['New', 'muted'] };
