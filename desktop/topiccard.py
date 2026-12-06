@@ -375,8 +375,10 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
     from openpyxl.chart.shapes import GraphicalProperties
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
-    COVER, PANEL, PLUM, PLUMINK, PLUMSOFT, STRIPE, RULE = "1D1E20", "222326", "96519E", "CE98D5", "F3EAF4", "FAF6FA", "E4DCE6"
-    F = lambda **k: Font(name="Arial", **k)
+    # the dark Metrixx look of the card: near-black paper, plum headers, light ink
+    COVER, PAPER, PANEL, PLUM, PLUMINK, PLUMSOFT, STRIPE, RULE, INK, MUTED = (
+        "1D1E20", "18191B", "222326", "96519E", "CE98D5", "3A2A3D", "26272B", "36373C", "F3F0F5", "A9A7B0")
+    F = lambda **k: Font(name="Arial", **({"color": INK} | k))
     fill = lambda col: PatternFill("solid", fgColor=col)
     thin = Border(bottom=Side(style="thin", color=RULE))
     r = c["row"]
@@ -403,8 +405,7 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
                 cell = ws.cell(row=i, column=j, value=v if not isinstance(v, (list, dict)) else json.dumps(v, ensure_ascii=False))
                 cell.font, cell.border = F(size=10), thin
                 cell.alignment = Alignment(wrap_text=isinstance(v, str) and len(v) > 40, vertical="top")
-                if (i - top) % 2 == 0:
-                    cell.fill = fill(STRIPE)
+                cell.fill = fill(STRIPE if (i - top) % 2 == 0 else PANEL)
                 if j in pct_cols and _num(v):
                     cell.number_format = "0.0%"
                 elif (num_fmt or {}).get(j) and _num(v):
@@ -420,10 +421,31 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
         last = table(ws, 5, header, rows, widths, **kw)
         return ws, last
 
+    from openpyxl.chart.text import RichText
+    from openpyxl.drawing.text import CharacterProperties, Paragraph, ParagraphProperties, RichTextProperties, Font as DFont
+    from openpyxl.drawing.line import LineProperties
+    from openpyxl.chart.axis import ChartLines
+
+    def _txt(color, size=900, bold=False):
+        cp = CharacterProperties(sz=size, b=bold, solidFill=color, latin=DFont(typeface="Arial"))
+        return RichText(bodyPr=RichTextProperties(), p=[Paragraph(pPr=ParagraphProperties(defRPr=cp), endParaRPr=cp)])
+
     def style_chart(ch, title, ytitle=None):
-        ch.title, ch.style, ch.height, ch.width = title, 10, 7.5, 16
+        from openpyxl.chart.title import Title
+        from openpyxl.chart.text import Text
+        ch.style, ch.height, ch.width = 10, 7.5, 16
+        cp = CharacterProperties(sz=1200, b=True, solidFill=INK, latin=DFont(typeface="Arial"))
+        from openpyxl.drawing.text import RegularTextRun
+        ch.title = Title(tx=Text(rich=RichText(bodyPr=RichTextProperties(), p=[Paragraph(pPr=ParagraphProperties(defRPr=cp), r=[RegularTextRun(rPr=cp, t=title)])])), overlay=False)
+        ch.graphical_properties = GraphicalProperties(solidFill=PANEL, ln=LineProperties(solidFill=RULE))
+        ch.plot_area.graphicalProperties = GraphicalProperties(solidFill=PANEL, ln=LineProperties(noFill=True))
+        for ax in (ch.x_axis, ch.y_axis):
+            ax.txPr = _txt(MUTED)
+            ax.graphicalProperties = GraphicalProperties(ln=LineProperties(solidFill=RULE))
+        ch.y_axis.majorGridlines = ChartLines(spPr=GraphicalProperties(ln=LineProperties(solidFill="2C2D31")))
         if ytitle:
             ch.y_axis.title = ytitle
+            ch.y_axis.title.tx.rich.p[0].pPr = ParagraphProperties(defRPr=CharacterProperties(sz=900, solidFill=MUTED))
         ch.legend = None
         ch.x_axis.delete = ch.y_axis.delete = False  # newer openpyxl hides axes unless told
         return ch
@@ -441,19 +463,19 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
         ws.merge_cells(start_row=row, start_column=col, end_row=row, end_column=col + 1)
         ws.merge_cells(start_row=row + 1, start_column=col, end_row=row + 1, end_column=col + 1)
         a, b = ws.cell(row=row, column=col, value=k.upper()), ws.cell(row=row + 1, column=col, value=v)
-        a.font, b.font = F(size=8, bold=True, color=PLUM), F(size=15, bold=True, color="292A2C")
+        a.font, b.font = F(size=8, bold=True, color=PLUMINK), F(size=15, bold=True, color="FFFFFF")
         for rr in (row, row + 1):
             for cc in (col, col + 1):
                 ws.cell(row=rr, column=cc).fill = fill(PLUMSOFT)
         if k.startswith("Change") and _num(v):
             b.number_format = "+0.0%;-0.0%"
-            b.font = F(size=15, bold=True, color="077A45" if v >= 0 else "A2332B")
+            b.font = F(size=15, bold=True, color="6FD9A2" if v >= 0 else "F08A80")
         elif k == "Price" and _num(v):
             b.number_format = "#,##0.00"
         elif k.startswith("Score") and _num(v):
             b.number_format = "0.00"
         b.alignment = Alignment(horizontal="left", shrink_to_fit=True)
-    ws.cell(row=11, column=1, value="THE STORY IN BRIEF").font = F(bold=True, size=9, color=PLUM)
+    ws.cell(row=11, column=1, value="THE STORY IN BRIEF").font = F(bold=True, size=9, color=PLUMINK)
     row = 12
     for p in intro(c):
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=11)
@@ -461,7 +483,7 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
         cell.font, cell.alignment = F(size=10.5), Alignment(wrap_text=True, vertical="top")
         ws.row_dimensions[row].height = 15 * max(1, math.ceil(len(p) / 120))
         row += 1
-    ws.cell(row=row + 1, column=1, value=DISCLAIMER).font = F(size=8, italic=True, color="8C8A92")
+    ws.cell(row=row + 1, column=1, value=DISCLAIMER).font = F(size=8, italic=True, color=MUTED)
     for j in range(1, 13):
         ws.column_dimensions[get_column_letter(j)].width = 11.5
     chart_top = row + 3
@@ -505,7 +527,7 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
     ch.type = "bar"
     ch.add_data(Reference(wsI, min_col=4, min_row=5, max_row=lastI), titles_from_data=True)
     ch.set_categories(Reference(wsI, min_col=1, min_row=6, max_row=lastI))
-    ch.series[0].graphicalProperties = GraphicalProperties(solidFill=PLUM)
+    ch.series[0].graphicalProperties = GraphicalProperties(solidFill=PLUM, ln=LineProperties(noFill=True))
     ch.y_axis.scaling.min, ch.y_axis.scaling.max, ch.y_axis.numFmt = 0, 1, "0%"
     ch.x_axis.scaling.orientation = "maxMin"
     ws.add_chart(ch, f"G{chart_top}")
@@ -513,11 +535,12 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
         ch = style_chart(BarChart(), "Mentions · latest day vs normal")
         ch.add_data(Reference(wsM, min_col=2, max_col=3, min_row=5, max_row=lastM), titles_from_data=True)
         ch.set_categories(Reference(wsM, min_col=1, min_row=6, max_row=lastM))
-        ch.series[0].graphicalProperties = GraphicalProperties(solidFill=PLUM)
-        ch.series[1].graphicalProperties = GraphicalProperties(solidFill="8C8A92")
+        ch.series[0].graphicalProperties = GraphicalProperties(solidFill=PLUM, ln=LineProperties(noFill=True))
+        ch.series[1].graphicalProperties = GraphicalProperties(solidFill="6B6C73", ln=LineProperties(noFill=True))
         from openpyxl.chart.legend import Legend
         ch.legend = Legend()
         ch.legend.position = "b"
+        ch.legend.txPr = _txt(INK)
         ws.add_chart(ch, f"A{chart_top + 16}")
     if evs:
         n = min(6, len(evs))
@@ -525,7 +548,7 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
         ch.type = "bar"
         ch.add_data(Reference(wsE, min_col=3, min_row=5, max_row=5 + n), titles_from_data=True)
         ch.set_categories(Reference(wsE, min_col=2, min_row=6, max_row=5 + n))
-        ch.series[0].graphicalProperties = GraphicalProperties(solidFill=PLUMINK)
+        ch.series[0].graphicalProperties = GraphicalProperties(solidFill=PLUMINK, ln=LineProperties(noFill=True))
         ch.y_axis.scaling.min, ch.y_axis.scaling.max, ch.y_axis.numFmt = 0, 1, "0%"
         ch.x_axis.scaling.orientation = "maxMin"
         ws.add_chart(ch, f"G{chart_top + 16}")
@@ -555,7 +578,7 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
             s.sheet_properties.tabColor = "55565C"
             row = 5
             for title, h, rr in zip(report.DIFF_TITLE, report.DIFF_HEAD, rows or ([], [], [])):
-                s.cell(row=row, column=1, value=title).font = F(bold=True, size=11, color=PLUM)
+                s.cell(row=row, column=1, value=title).font = F(bold=True, size=11, color=PLUMINK)
                 row = table(s, row + 1, h, rr or [["none"]], {2: 16, 3: 28}) + 2
             s.freeze_panes = None
         else:
@@ -566,6 +589,13 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
     market("sectors", sk, [[x.get(k) for k in sk] for x in _load(data_dir / "sectors.json", [])], {3: 26, 13: 34})
     runs = _load(data_dir / "runs.json", [])
     market("pull info", ["Field", "Value"], [[k, v] for k, v in (runs[-1] if runs else {}).items()], {1: 28, 2: 40})
+    for w in wb.worksheets:  # dark paper everywhere the eye goes, including empty cells around the tables
+        for row in w.iter_rows(min_row=1, max_row=max(w.max_row + 40, 80), max_col=max(w.max_column + 6, 16)):
+            for cell in row:
+                if cell.fill.fgColor.rgb in ("00000000", None) or cell.fill.fill_type is None:
+                    cell.fill = fill(PAPER)
+                    if cell.font.color is None:
+                        cell.font = F(size=cell.font.sz or 10)
     wb.save(path)
 
 
