@@ -122,3 +122,12 @@ html #dash-root.apps-mode .tl-tabs { display: none; }
 
 #dash-root .lib-player a.btn { text-decoration: none; color: var(--mx-ink); }
 @media (max-width: 960px) { #dash-root .apps-shell { grid-template-columns: minmax(0, 1fr); } #dash-root .apps-nav { position: static; flex-direction: row; overflow-x: auto; padding: 8px; } #dash-root .apps-nav-item { grid-template-columns: 28px auto auto; width: auto; flex: none; } #dash-root .apps-nav-item[aria-current="page"]::before { display: none; } #dash-root .apps-nav-text small, #dash-root .apps-nav-label { display: none; } }
+
+/* Video list: time and delete on each item; Supercast upload strip */
+#dash-root .apps-main .mp4-item { position: relative; padding-right: 30px; }
+#dash-root .apps-main .mp4-item .mp4-when { color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+#dash-root .apps-main .mp4-del { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border: 0; border-radius: 6px; background: none;
+  color: var(--color-fg-muted); font-size: 16px; line-height: 1; cursor: pointer; opacity: .55; }
+#dash-root .apps-main .mp4-del:hover, #dash-root .apps-main .mp4-del:focus-visible { opacity: 1; background: rgba(255, 255, 255, .08); color: var(--color-fg); }
+#dash-root .apps-main .pub-up summary { cursor: pointer; }
+#dash-root .apps-main .pub-up .ep-new { margin-top: 10px; }

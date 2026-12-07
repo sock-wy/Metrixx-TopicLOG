@@ -481,19 +481,55 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(b)
 
     # ---------------------------------------------------------------- Supercast
-    def _file(self, f, download=False):
-        b = pathlib.Path(f).read_bytes()
-        self.send_response(200)
-        self.send_header("Content-Type", {".png": "image/png", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
-                                          ".mov": "video/quicktime", ".html": "text/html; charset=utf-8", ".pdf": "application/pdf",
-                                          ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8",
-                                          ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}.get(pathlib.Path(f).suffix.lower(), "application/octet-stream"))
+    CTYPES = {".png": "image/png", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
+              ".mov": "video/quicktime", ".html": "text/html; charset=utf-8", ".pdf": "application/pdf", ".json": "application/json",
+              ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".srt": "text/plain; charset=utf-8",
+              ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+
+    def _file(self, f, download=False, ctype=None):
+        """Send a file. Honours Range requests so audio and video players get the length and can seek."""
+        f = pathlib.Path(f)
+        size = f.stat().st_size
+        start, end, code = 0, size - 1, 200
+        m = re.match(r"bytes=(\d*)-(\d*)$", (self.headers.get("Range") or "").strip())
+        if m and size:
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            elif m.group(2):
+                start = max(0, size - int(m.group(2)))
+            if start > end or start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            code = 206
+        self.send_response(code)
+        self.send_header("Content-Type", ctype or self.CTYPES.get(f.suffix.lower(), "application/octet-stream"))
+        self.send_header("Accept-Ranges", "bytes")
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         if download:
-            self.send_header("Content-Disposition", f'attachment; filename="{pathlib.Path(f).name}"')
+            self.send_header("Content-Disposition", f'attachment; filename="{f.name}"')
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Content-Length", str(end - start + 1))
         self.end_headers()
-        self.wfile.write(b)
+        if self.command == "HEAD":
+            return None
+        with f.open("rb") as fh:
+            fh.seek(start)
+            left = end - start + 1
+            try:
+                while left > 0:
+                    chunk = fh.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the player closed the connection (normal when it seeks)
+        return None
 
     def _sc_post(self, what, body):
         s = load_settings()
@@ -580,6 +616,8 @@ class Handler(SimpleHTTPRequestHandler):
             js = mp4.jobs(out_dir("episodes"))
             for j in js:
                 j["publish"] = _rj(out_dir("episodes") / j.get("folder", "") / "publish.json")
+                if j.get("status") in ("queued", "running", "rendering") and not _mp4_busy.get(j.get("folder")):
+                    j["status"], j["error"] = "error", j.get("error") or "Interrupted (Topic Log restarted). Press Retry."
             k = self._mp4_keys()
             return self._json({"jobs": js[:40], "busy": list(_mp4_busy), "root": str(out_dir("episodes")),
                                "keys": {"anthropic": bool(k.get("anthropic_api_key")), "elevenlabs": bool(k.get("elevenlabs_api_key")),
@@ -595,14 +633,7 @@ class Handler(SimpleHTTPRequestHandler):
             f = (d / "/".join(path)).resolve()
             if d.resolve() not in f.parents or not f.is_file():
                 return self._json({"error": "no file"}, 404)
-            b = f.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", {".png": "image/png", ".mp4": "video/mp4", ".json": "application/json"}.get(f.suffix, "application/octet-stream"))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(b)))
-            self.end_headers()
-            self.wfile.write(b)
-            return None
+            return self._file(f)
         return self._json({"error": "unknown"}, 404)
 
     def _mp4_post(self, rest, body):
@@ -653,6 +684,11 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError("No Shotstack key: add it with Episode keys… in the app bar.")
                 ok = self._mp4_run(d.name, lambda: mp4.finish(d, keys))
                 return self._json({"ok": ok})
+            if rest == "delete":
+                if _mp4_busy.get(d.name):
+                    raise ValueError("This video is still working. Wait for the current step to finish.")
+                shutil.rmtree(d)
+                return self._json({"ok": True})
             if rest == "open":
                 st = json.loads((d / "job.json").read_text())
                 reveal(d / st["video"] if body.get("what") == "video" and st.get("video") else d, inside=body.get("what") != "video")
@@ -682,12 +718,18 @@ class Handler(SimpleHTTPRequestHandler):
                 for d in sorted(out_dir("videos").iterdir(), reverse=True):
                     st = mkr.rj(d / "job.json") if d.is_dir() else None
                     if st:
-                        out.append({k: st.get(k) for k in ("id", "title", "mode", "status", "created", "video")} | {"busy": _mp4_busy.get("mkr:" + d.name, False)})
+                        busy = _mp4_busy.get("mkr:" + d.name, False)
+                        if st.get("status") in ("capturing", "writing", "rendering") and not busy:
+                            st["status"] = "error"  # interrupted (server restarted)
+                        out.append({k: st.get(k) for k in ("id", "title", "mode", "status", "created", "video")} | {"busy": busy})
                 return self._json({"jobs": out[:60], "root": str(out_dir("videos"))})
             if rest.startswith("job/"):
                 d = self._mkr_dir(rest.split("/")[1])
                 st = mkr.rj(d / "job.json")
-                st.update(busy=bool(_mp4_busy.get("mkr:" + d.name)), script=mkr.rj(d / "script.json"), publish=_rj(d / "publish.json"),
+                busy = bool(_mp4_busy.get("mkr:" + d.name))
+                if st.get("status") in ("capturing", "writing", "rendering") and not busy:
+                    st["status"], st["error"] = "error", st.get("error") or "Interrupted (Topic Log restarted). Make the video again."
+                st.update(busy=busy, script=mkr.rj(d / "script.json"), publish=_rj(d / "publish.json"),
                           shots=mkr.rj(d / "shots.json", []), timing=mkr.rj(d / "timing.json"))
                 st.pop("trace", None)
                 return self._json(st)
@@ -697,15 +739,7 @@ class Handler(SimpleHTTPRequestHandler):
                 f = (d / "/".join(urllib.parse.unquote(x) for x in path)).resolve()
                 if d not in f.parents or not f.is_file():
                     return self._json({"error": "no file"}, 404)
-                b = f.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", {".png": "image/png", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".json": "application/json",
-                                                  ".srt": "text/plain; charset=utf-8"}.get(f.suffix.lower(), "application/octet-stream"))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(b)))
-                self.end_headers()
-                self.wfile.write(b)
-                return None
+                return self._file(f)
         except ValueError as e:
             return self._json({"error": str(e)}, 404)
         return self._json({"error": "unknown"}, 404)
@@ -834,6 +868,57 @@ class Handler(SimpleHTTPRequestHandler):
         return {"items": items, "bytes": sum(i["bytes"] for i in items),
                 "disk": dict(zip(("total", "used", "free"), shutil.disk_usage(str(OUT)))) if OUT.exists() else None}
 
+    # ---------------------------------------------------------------- Supercast: title + description for any finished piece
+    def _pub_list(self):
+        """Every finished audio and video (and recordings uploaded here) with its Supercast title, description and summary."""
+        items = [i for i in self._lib_list()["items"] if i["url"] and i["status"] in ("audio", "done", "approved")]
+        for i in items:
+            kind, _, ident = i["key"].partition(":")
+            try:
+                i["publish"] = episode.load(ident).get("publish") if kind == "a" else _rj(
+                    (out_dir("episodes") / ident if kind == "c" else out_dir("videos") / ident) / "publish.json")
+            except Exception:
+                i["publish"] = None
+            i["busy"] = episode.view(episode.load(ident)).get("busy") if kind == "a" else None
+        for e in episode.listing():  # an MP4 uploaded here has no MP3, so the Library does not list it
+            if e.get("source") == "file" and not e.get("has_audio"):
+                ep = episode.view(episode.load(e["id"]))
+                if ep.get("has_video"):
+                    items.append({"key": "a:" + e["id"], "kind": "video", "id": e["id"], "title": (ep.get("publish") or {}).get("title") or e.get("title") or e["id"],
+                                  "created": e.get("created"), "date": e.get("date"), "source": "Uploaded", "url": f"/api/ep/{e['id']}/media",
+                                  "publish": ep.get("publish"), "busy": ep.get("busy")})
+        for e in episode.listing():  # uploads still being transcribed
+            if e.get("source") == "file" and e.get("busy") and not any(i["key"] == "a:" + e["id"] for i in items):
+                items.append({"key": "a:" + e["id"], "kind": "audio", "id": e["id"], "title": e.get("title") or e["id"], "created": e.get("created"),
+                              "date": e.get("date"), "source": "Uploaded", "url": None, "publish": None, "busy": e.get("busy")})
+        items.sort(key=lambda x: (x.get("created") or x.get("date") or ""), reverse=True)
+        return {"items": items}
+
+    def _pub_post(self, what, body):
+        try:
+            kind, _, ident = str(body.get("key") or "").partition(":")
+            keys = self._mp4_keys()
+            if kind == "a":
+                if what == "write":
+                    episode.make_publish(ident)
+                else:
+                    episode.save_publish(ident, body.get("title"), body.get("description"), body.get("summary"))
+                return self._json({"publish": episode.load(ident).get("publish"), "busy": episode.view(episode.load(ident)).get("busy")})
+            if kind == "c":
+                d = self._mp4_job(ident)
+                return self._json(_publish_job(d, (d / "script.md").read_text(encoding="utf-8"), {**body, "save": what == "save"}, keys))
+            if kind == "n":
+                self._mkr_ready()
+                d = self._mkr_dir(ident)
+                sc_ = mkr.rj(d / "script.json") or {}
+                text = " ".join(x.get("text", "") for x in sc_.get("segments") or [])
+                if not text.strip() and (d / "source" / "script.txt").exists():
+                    text = (d / "source" / "script.txt").read_text(encoding="utf-8")
+                return self._json(_publish_job(d, text, {**body, "save": what == "save"}, keys))
+            raise ValueError("Pick an audio or a video first.")
+        except Exception as e:
+            return self._json({"error": f"{e}"}, 400)
+
     def _lib_delete(self, keys):
         done, failed = [], []
         for k in keys or []:
@@ -875,13 +960,7 @@ class Handler(SimpleHTTPRequestHandler):
                 p = episode.audio_path(eid)
                 if not p or not p.exists():
                     return self._json({"error": "no audio"}, 404)
-                b = p.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "audio/mpeg")
-                self.send_header("Content-Length", str(len(b)))
-                self.end_headers()
-                self.wfile.write(b)
-                return
+                return self._file(p, ctype="audio/mpeg")
             ep = episode.load(eid)
             ep.pop("messages", None)
             return self._json(episode.view(ep))
@@ -1005,6 +1084,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._mp4_get(self.path.split("?")[0][len("/api/mp4/"):])
         if self.path.startswith("/api/mkr/"):
             return self._mkr_get(self.path.split("?")[0][len("/api/mkr/"):])
+        if self.path.split("?")[0] == "/api/pub/list":
+            return self._json(self._pub_list())
         if self.path.split("?")[0] == "/api/lib/list":
             try:
                 return self._json(self._lib_list())
@@ -1048,6 +1129,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._mp4_post(self.path[len("/api/mp4/"):], body)
         if self.path.startswith("/api/mkr/"):
             return self._mkr_post(self.path[len("/api/mkr/"):], body)
+        if self.path in ("/api/pub/write", "/api/pub/save"):
+            return self._pub_post(self.path.rsplit("/", 1)[1], body)
         if self.path == "/api/lib/delete":
             return self._json(self._lib_delete(body.get("keys")))
         if self.path.startswith("/api/sc/"):

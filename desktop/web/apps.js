@@ -1,5 +1,5 @@
-// Apps as one app: a left nav (Audio · Video · Topic card · Library) and a workspace on the right.
-// The pages themselves come from episode.js (Audio), mp4.js + maker.js (Video) and card.js (Topic card);
+// Apps as one app: a left nav (Audio · Video · Supercast · Topic card · Library) and a workspace on the right.
+// The pages themselves come from episode.js (Audio), mp4.js + maker.js (Video), publishapp.js (Supercast) and card.js (Topic card);
 // this file moves them into the shell, adds the Library (every MP3 and MP4 in one list, /api/lib/) and keeps the nav in step.
 (function () {
   const root = document.getElementById('dash-root');
@@ -19,13 +19,15 @@
     episode: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
     mp4: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="m16 10 5-3v10l-5-3"/></svg>',
     card: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 15v2M12 11v6M16 8v9"/></svg>',
+    pub: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 15 2 2 4-4"/></svg>',
     library: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v14h-4z"/><path d="m16.5 5.6 3.8-1 3.1 13.5-3.8 1z" transform="translate(-2 0)"/></svg>',
   };
   const NAV = [
-    ['episode', 'Audio', 'Scripts and MP3s in Jim\'s voice', 'Write or paste a script, or start from a topic, an HTML page or a PDF. Review the words, approve, then make the MP3.'],
-    ['mp4', 'Video', 'Narrated MP4s', 'Turn a finished episode into chart scenes, or an HTML page / PDF into a narrated walkthrough. Review the script before anything is rendered.'],
-    ['card', 'Topic card', 'One topic, one page', 'Any ranked topic from the latest pull as a one-page card, or a full Excel workbook in the Metrixx look.'],
-    ['library', 'Library', 'Every MP3 and MP4', 'Everything Apps has made, in one place: find it, play it, see what is published, and clear out what you no longer need.'],
+    ['episode', 'Audio', 'MP3 in Jim\'s voice', 'An MP3 in Jim\'s voice from a topic, an HTML page or PDF, or your own script. Script first, then audio.'],
+    ['mp4', 'Video', 'Narrated MP4', 'An MP4 from an episode\'s audio (chart scenes) or from an HTML page or PDF (screenshots). Review first, then render.'],
+    ['pub', 'Supercast', 'Title and description', 'Title (≤ 25) and description (≤ 40) for any finished audio or video, or a recording made elsewhere.'],
+    ['card', 'Topic card', 'One topic, one page', 'Any ranked topic as a one-page card or an Excel workbook.'],
+    ['library', 'Library', 'Every MP3 and MP4', 'Everything made here: play, download, delete.'],
   ];
 
   // ---------------------------------------------------------------- Library tab + page
@@ -52,7 +54,7 @@
   const main = h('div', { class: 'apps-main' }, h('header', { class: 'apps-head' }, headTitle, headSub));
   const shell = h('div', { class: 'apps-shell', hidden: true }, navBox, main);
   tabsNav.after(shell);
-  for (const id of ['episode', 'mp4', 'card']) { const p = document.getElementById(id); if (p) main.append(p); }
+  for (const id of ['episode', 'mp4', 'pub', 'card']) { const p = document.getElementById(id); if (p) main.append(p); }
   main.append(libPage);
 
   function sync() {

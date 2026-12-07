@@ -1,7 +1,8 @@
-// Episode tab (Apps): make a MYCAST episode three ways, then review → approve → MP3 → publish info for Supercast.
+// Audio (Apps): make an MP3 in Jim's voice three ways, then review -> approve -> MP3.
 //   From a topic: Claude drafts the script from this pull's digest (with web search).
+//   From HTML / PDF: Claude writes a spoken script that describes the page or PDF.
 //   My own script: paste a finished script (e.g. Jim's); no Claude draft.
-//   Upload MP3 / MP4: a recording made elsewhere; it is transcribed and gets the same publish info.
+// Supercast title and description live in their own app (publishapp.js); recordings made elsewhere are uploaded there.
 // Talks to the local server under /api/ep/.
 (function () {
   const root = document.getElementById('dash-root');
@@ -66,22 +67,6 @@
     } catch (e) { pMsg.textContent = e.message; }
     pBtn.disabled = false; refresh();
   } }, 'Use this script');
-  // 3 · upload a recording
-  const uFile = h('input', { type: 'file', accept: '.mp3,.m4a,.wav,.mp4,.mov,.m4v,audio/*,video/mp4', 'aria-label': 'MP3 or MP4 file' });
-  const uTitle = h('input', { class: 'ep-input', placeholder: 'Working title (optional)', 'aria-label': 'Working title' });
-  const uTopic = h('input', { class: 'ep-input short', placeholder: 'Ticker (optional)', 'aria-label': 'Ticker' });
-  const uMsg = h('span', { class: 'ep-msg' });
-  const uBtn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-    const f = uFile.files[0]; if (!f) { uMsg.textContent = 'Choose a file first.'; return; }
-    if (!guard()) return;
-    uBtn.disabled = true; uMsg.textContent = `Uploading ${(f.size / 1e6).toFixed(1)} MB…`;
-    try {
-      const b64 = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = bad; r.readAsDataURL(f); });
-      const r = await api('upload', { file: { name: f.name, b64 }, title: uTitle.value, topic: uTopic.value });
-      uFile.value = uTitle.value = uTopic.value = ''; uMsg.textContent = ''; dirty = false; await open(r.id);
-    } catch (e) { uMsg.textContent = e.message; }
-    uBtn.disabled = false; refresh();
-  } }, 'Transcribe and write title');
   // 4 · from an HTML page or PDF: Claude writes a spoken script describing it, then the usual review → approve → MP3
   const dFile = h('input', { type: 'file', accept: '.html,.htm,.pdf', 'aria-label': 'HTML page or PDF' });
   const dTitle = h('input', { class: 'ep-input', placeholder: 'Title (optional)', 'aria-label': 'Title' });
@@ -102,14 +87,11 @@
   } }, 'Write the script');
   const ways = {
     topic: ['From a topic', h('div', null, h('div', { class: 'ep-new' }, pick, styleSel, draftBtn), h('p', { class: 'tl-note' }, newMsg),
-      h('p', { class: 'tl-note' }, 'Claude reads this pull\'s digest, checks the story on the web and drafts a 4-minute spoken script. Market angle = what moved, why, what to watch. Teaching moment = the story as a worked example of one concept.'))],
+      h('p', { class: 'tl-note' }, 'Market angle: what moved, why, what to watch. Teaching moment: the story as a worked example of one concept.'))],
     doc: ['From HTML / PDF', h('div', null, h('div', { class: 'ep-new' }, h('label', { class: 'drop' }, dFile), dTitle),
       h('div', { class: 'ep-new' }, h('label', null, dMin, ' minutes'), dNotes, h('label', { class: 'chk' }, dWeb, ' Claude may search the web')),
-      h('div', { class: 'ep-row' }, dBtn, dMsg),
-      h('p', { class: 'tl-note' }, 'Claude reads the page or PDF and writes a spoken script that describes it, not just reads it out. You review and approve the words before any audio is made.'))],
+      h('div', { class: 'ep-row' }, dBtn, dMsg))],
     own: ['My own script', h('div', null, h('div', { class: 'ep-new' }, pTitle, pTopic), pText, h('div', { class: 'ep-row' }, pBtn, pMsg))],
-    file: ['Upload MP3 / MP4', h('div', null, h('div', { class: 'ep-new' }, uFile, uTitle, uTopic, uBtn), h('p', { class: 'tl-note' }, uMsg),
-      h('p', { class: 'tl-note' }, 'For a recording made anywhere else. ElevenLabs transcribes it, then Claude writes the summary, title (≤25) and description (≤40). It can then become a video in Video.'))],
   };
   const seg = h('div', { class: 'seg', role: 'tablist', 'aria-label': 'How to start' });
   const wayBox = h('div', { class: 'seg-body' });
@@ -143,11 +125,12 @@
     const ct = hm ? `${String((Number(hm.slice(0, 2)) + 23) % 24).padStart(2, '0')}:${hm.slice(3)} CT` : '';
     newMsg.textContent = missing ? 'Add the Anthropic key with Episode keys… in the app bar first.'
       : run ? `Topics from the pull of ${run.run_et.slice(0, 10)} ${ct}${mins >= 16 * 60 + 10 ? ' (pick of record)' : ''}.` : '';
-    list.replaceChildren(...(d.episodes.length ? d.episodes.filter((e) => e.status !== 'discarded' || (cur && cur.id === e.id)).map((e) => h('button', {
+    const eps = d.episodes.filter((e) => e.source !== 'file' && (e.status !== 'discarded' || (cur && cur.id === e.id)));  // uploads live in Supercast
+    list.replaceChildren(...(eps.length ? eps.map((e) => h('button', {
       class: 'ep-item', type: 'button', 'aria-current': cur && cur.id === e.id ? 'true' : 'false', onclick: () => open(e.id),
     }, h('span', { class: 't' }, (e.publish && e.publish.title) || e.title || e.topic || 'Working…'),
     h('span', { class: 'm' }, h('span', { class: 'ep-status ' + (e.busy ? 'busy' : e.status) }, e.busy ? BUSY[e.busy] || 'Working…' : STATUS[e.status] || e.status),
-      `${e.date || ''} · ${e.topic || '–'} · ${SRC[e.source] || ''}`, e.publish && e.publish.title ? h('span', { class: 'pub-ok', title: 'Title and description ready' }, '✓ publish') : null))) : [h('p', { class: 'tl-note' }, 'None yet.')]));
+      [fmt(e.created), e.topic, SRC[e.source]].filter(Boolean).join(' · ')))) : [h('p', { class: 'tl-note' }, 'None yet.')]));
     if (cur) {
       const fresh = d.episodes.find((e) => e.id === cur.id);
       if (fresh && (fresh.busy || cur.busy) && !dirty) open(cur.id, true);
@@ -222,7 +205,7 @@
     // audio / video
     const media = [];
     if (isFile && ep.has_video) media.push(h('video', { class: 'mp4-video', controls: true, preload: 'metadata', src: `/api/ep/${ep.id}/media` }));
-    if (ep.has_audio) media.push(h('audio', { controls: true, preload: 'none', src: `/api/ep/${ep.id}/audio.mp3?t=${encodeURIComponent(ep.audio.at)}` }));
+    if (ep.has_audio) media.push(h('audio', { controls: true, preload: 'metadata', src: `/api/ep/${ep.id}/audio.mp3?t=${encodeURIComponent(ep.audio.at)}` }));
     let audioStep;
     if (isFile) {
       audioStep = step(2, ep.has_video ? 'Recording (video)' : 'Recording', h('div', { class: 'ep-row' }, ...media,
@@ -238,12 +221,11 @@
         h('span', { class: 'ep-msg' }, ep.has_audio ? `v${ep.audio.version} · ${(ep.audio.bytes / 1e6).toFixed(1)} MB${ep.audio.version !== ep.approved_version ? ' · made from an older version' : ''}`
           : !audioReady ? (dirty ? 'Save and approve your edits first.' : 'Approve the script first.') : '')));
     }
-    // publish
-    const pubBox = window.TLPublish.box({
-      pub: ep.publish, busy, canWrite: !!(v.script || '').trim(),
-      write: async () => { if (dirty) await api(`${ep.id}/save`, { title: title.value, script: ta.value }); cur = await api(`${ep.id}/publish`, {}); dirty = false; render(); refresh(); return null; },
-      save: async (f) => { cur = await api(`${ep.id}/publish-save`, f); refresh(); return cur.publish; },
-    });
+    // Supercast title + description: its own app
+    const pubLine = h('div', { class: 'ep-row' },
+      h('span', { class: 'ep-msg' }, ep.publish && ep.publish.title ? `“${ep.publish.title}” · ${ep.publish.description || ''}` : 'No title yet.'),
+      h('button', { class: 'btn', type: 'button', disabled: !ep.has_audio, title: ep.has_audio ? '' : 'Make the audio first',
+        onclick: () => window.TLPub && window.TLPub.open('a:' + ep.id) }, 'Supercast title →'));
     const verSel = h('select', { class: 'ep-input', style: 'flex:0 0 auto', 'aria-label': 'Version history', onchange: () => {
       const n = Number(verSel.value); if (n === v.n) return;
       if (confirm(`Restore version ${n} as a new version?`)) act('restore', { n }); else verSel.value = String(v.n);
@@ -256,7 +238,7 @@
       ['Net Read', f.netread]].filter((r) => r[1]);
     put(editor,
       h('div', { class: 'ep-head' }, title, h('span', { class: 'ep-status ' + (busy ? 'busy' : ep.status) }, busy ? BUSY[busy] || 'Working…' : STATUS[ep.status]), verSel),
-      h('div', { class: 'ep-meta' }, h('span', null, `${ep.name || ''} (${ep.topic || '–'})`), h('span', null, ep.date),
+      h('div', { class: 'ep-meta' }, ep.name || ep.topic ? h('span', null, [ep.name, ep.topic && `(${ep.topic})`].filter(Boolean).join(' ')) : null, h('span', null, ep.date),
         h('span', { class: 'ep-style' }, isFile ? 'Uploaded file' : ep.style === 'doc' ? 'From ' + ((ep.doc && ep.doc.name) || 'a document') : ep.own_script ? 'Own script' : (ep.style || 'market') === 'teaching' ? 'Teaching moment' : 'Market angle'),
         ep.run && ep.run.run_et ? h('span', null, `pull ${ep.run.run_et} ET`) : null, v.searches != null ? h('span', null, `${v.searches} web searches`) : null, count),
       v.why ? h('p', { class: 'ep-why' }, v.why) : null,
@@ -265,7 +247,7 @@
         (v.checks || []).length ? h('div', { class: 'ep-checks' }, h('h4', null, 'Check before recording'), h('ul', null, ...v.checks.map((c) => h('li', null, c)))) : null,
         ta, h('div', { class: 'ep-row' }, saveBtn, approveBtn, more, msg), ask),
       audioStep,
-      step(3, 'Publish', pubBox),
+      step(3, 'Supercast', pubLine),
       frameRows.length ? h('details', null, h('summary', null, 'Audio frame fields'), h('table', { class: 'tl-table ep-frame' }, h('tbody', null,
         ...frameRows.map(([k, val]) => h('tr', null, h('td', null, k), h('td', null, String(val).replace(/<\/?(em|b)>/g, ''))))))) : null,
       (v.sources || []).length ? h('details', { class: 'ep-src' }, h('summary', null, `Sources (${v.sources.length})`),

@@ -39,7 +39,7 @@
     box.innerHTML = `<div class="tl-card">
       <div class="mkr-stepper"></div>
       <h3>${esc(s.title)}</h3>
-      <p class="tl-note">${esc(KIND[s.mode] || s.mode)} · ${esc(working ? 'Working…' : (LABEL[s.status] || s.status))}</p>
+      <p class="tl-note">${esc(KIND[s.mode] || s.mode)} · ${esc(working ? 'Working…' : (LABEL[s.status] || s.status))}${s.created ? ' · ' + esc(new Date(s.created).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : ''}</p>
       <pre class="mkr-log">${esc((s.log || []).slice(-12).join('\n'))}</pre>
       ${s.status === 'error' ? `<p class="mp4-err">${esc(s.error || 'Stopped.')}</p>` : ''}
       ${s.video ? `<video class="mp4-video" controls preload="metadata" src="${file(s.id, encodeURIComponent(s.video))}?t=${Date.now()}"></video>` : ''}
@@ -61,16 +61,10 @@
       if (!confirm(`Delete "${s.title}" and its folder? This cannot be undone.`)) return;
       try { await api(`job/${encodeURIComponent(s.id)}/delete`, {}); stop(); box.innerHTML = ''; if (onChange) onChange(); } catch (e) { alert(e.message); }
     });
-    if (sc.segments.length && window.TLPublish) {  // summary + title + description for Supercast, from this video's script
-      const sec = document.createElement('section'); sec.className = 'ep-step';
-      sec.innerHTML = '<h4>Publish</h4>';
-      sec.append(window.TLPublish.box({
-        pub: s.publish, canWrite: !working,
-        write: async () => (s.publish = (await api(`job/${encodeURIComponent(s.id)}/publish`, {})).publish),
-        save: async (f) => (s.publish = (await api(`job/${encodeURIComponent(s.id)}/publish`, { save: true, ...f })).publish),
-      }));
-      const last = box.querySelector('.tl-card > .mp4-row:last-child');
-      box.querySelector('.tl-card').insertBefore(sec, last);
+    if (s.video && !working) {  // Supercast title + description: its own app
+      const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = 'Supercast title →';
+      b.addEventListener('click', () => window.TLPub && window.TLPub.open('n:' + s.id));
+      box.querySelector('.tl-card > .mp4-row:last-child').append(b);
     }
     if (!editable) return;
     const segs = box.querySelector('#mkr-segs');

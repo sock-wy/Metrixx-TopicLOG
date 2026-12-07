@@ -581,6 +581,8 @@ def xlsx(c: dict, data_dir: pathlib.Path, path: pathlib.Path, publish: dict | No
                 s.cell(row=row, column=1, value=title).font = F(bold=True, size=11, color=PLUMINK)
                 row = table(s, row + 1, h, rr or [["none"]], {2: 16, 3: 28}) + 2
             s.freeze_panes = None
+            from openpyxl.worksheet.views import Selection
+            s.sheet_view.selection = [Selection(activeCell="A1", sqref="A1")]  # a frozen-pane selection without a pane makes Excel "repair" the file
         else:
             market(name, hdr, rows, {2: 14, 3: 26})
     mk = ["topic", "name", "asset_class", "symbol", "price", "chg_24h", "chg_5d", "vol_daily", "abnormal_move", "kalshi_volume_24h", "polymarket_volume_24h", "price_ts"]

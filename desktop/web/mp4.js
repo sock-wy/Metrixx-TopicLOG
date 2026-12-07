@@ -23,6 +23,7 @@
   const STEPS = [['align', 'Word timings'], ['plan', 'Scene plan'], ['data', 'Prices & checks'], ['charts', 'Scene images'],
                  ['upload', 'Upload'], ['timeline', 'Timeline'], ['render', 'Render']];
   const STATUS = { queued: 'Queued', running: 'Working…', review: 'Ready to review', rendering: 'Rendering…', done: 'Done', error: 'Stopped', new: 'New', capturing: 'Capturing…', writing: 'Writing…' };
+  const when = (iso) => iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
   // ---------------------------------------------------------------- tab + page
@@ -65,8 +66,8 @@
       h('details', { class: 'mkr-own' }, h('summary', null, 'Use my own script instead'), ownIn)),
   };
   const HELP = {
-    episode: 'An episode with audio from Audio (made here or uploaded). Claude plans the scenes, checks the prices and draws chart images; you review them before rendering.',
-    page: 'Topic Log captures every tab or page and Claude writes the narration. You review and edit the script; only then are the voice and video made.',
+    episode: 'Use when the MP3 already exists in Audio: its voice over chart scenes.',
+    page: 'Use for a page or PDF with no audio yet: Claude writes the narration, the pictures are screenshots.',
   };
   const FLOW = {
     page: ['Upload the page', 'Review the script', 'Make the video'],
@@ -78,7 +79,7 @@
     seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === srcSel.value ? 'true' : 'false'));
     for (const [k, el] of Object.entries(rows)) el.hidden = k !== srcSel.value;
     go.textContent = srcSel.value === 'page' ? 'Start · write the script' : 'Start · plan the scenes';
-    help.textContent = HELP[srcSel.value] + ' Nothing is paid for until the last step.';
+    help.textContent = HELP[srcSel.value];
     put(flow, FLOW[srcSel.value].map((t, i) => h('li', { class: i === 0 ? 'now' : '' }, h('span', { class: 'n' }, String(i + 1)), t)));
   }
   const go = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
@@ -120,12 +121,21 @@
     const keep = epSel.value;
     put(epSel, data.episodes.length ? data.episodes.map((e) => h('option', { value: e.id }, `${e.date || ''} · ${e.topic || e.title || e.id}`)) : h('option', { value: '' }, 'No episode with audio yet'));
     if (keep) epSel.value = keep;
-    const all = [...data.jobs.map((j) => ({ key: 'c:' + j.folder, sort: j.folder, title: j.title || j.folder, sub: `Charts · ${STATUS[j.status] || j.status}${j.publish && j.publish.title ? ' · ✓ publish' : ''}` })),
-      ...narrated.map((j) => ({ key: 'n:' + j.id, sort: j.id, title: j.title || j.id, sub: `${KIND[j.mode] || j.mode} · ${j.busy ? 'Working…' : (STATUS[j.status] || j.status)}` }))]
+    const busyC = (j) => (data.busy || []).includes(j.folder);
+    const all = [...data.jobs.map((j) => ({ key: 'c:' + j.folder, sort: j.created || j.folder, at: j.created, title: j.title || j.folder,
+        sub: `From an episode · ${STATUS[j.status] || j.status}`, busy: busyC(j), del: () => api('delete', { job: j.folder }) })),
+      ...narrated.map((j) => ({ key: 'n:' + j.id, sort: j.created || j.id, at: j.created, title: j.title || j.id,
+        sub: `${KIND[j.mode] || j.mode} · ${j.busy ? 'Working…' : (STATUS[j.status] || j.status)}`, busy: j.busy, del: () => fetch(`/api/mkr/job/${encodeURIComponent(j.id)}/delete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.json()).then((r) => { if (r.error) throw new Error(r.error); }) }))]
       .sort((a, b) => (a.sort < b.sort ? 1 : -1));
     if (!cur || !all.some((x) => x.key === cur)) cur = all.length ? all[0].key : null;
-    put(list, all.length ? all.map((x) => h('button', { type: 'button', class: 'mp4-item' + (x.key === cur ? ' on' : ''), onclick: () => { cur = x.key; refresh(); } },
-      h('b', null, x.title), h('span', null, x.sub))) : h('p', { class: 'tl-note' }, 'No videos yet.'));
+    put(list, all.length ? all.map((x) => h('div', { class: 'mp4-item' + (x.key === cur ? ' on' : ''), role: 'button', tabindex: '0',
+        onclick: () => { cur = x.key; refresh(); }, onkeydown: (e) => { if (e.key === 'Enter') { cur = x.key; refresh(); } } },
+      h('b', null, x.title), h('span', { class: 'mp4-when' }, when(x.at)), h('span', null, x.sub),
+      x.busy ? null : h('button', { type: 'button', class: 'mp4-del', title: 'Delete this video', 'aria-label': 'Delete ' + x.title, onclick: async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete "${x.title}" and its folder? This cannot be undone.`)) return;
+        try { await x.del(); if (cur === x.key) cur = null; if (window.TLMaker) window.TLMaker.stop(); refresh(); } catch (err) { alert(err.message); }
+      } }, '×'))) : h('p', { class: 'tl-note' }, 'No videos yet.'));
     draw();
     clearTimeout(timer);
     if (!page.hidden && data.jobs.some((j) => ['queued', 'running', 'rendering'].includes(j.status))) timer = setTimeout(refresh, 3000);
@@ -142,7 +152,7 @@
       return h('li', { class: 'st-' + (s.status || 'todo') }, h('b', null, label), s.msg ? h('span', null, ' · ' + s.msg) : null);
     }));
     const at = j.status === 'done' ? 3 : ['rendering'].includes(j.status) || (j.status === 'error' && (j.steps || {}).upload) ? 2 : j.status === 'review' || j.scenes ? 1 : 0;
-    const kids = [window.TLStepper(FLOW.episode, at, j.status === 'done'), h('h3', null, j.title || j.folder), h('p', { class: 'tl-note' }, `${STATUS[j.status] || j.status} · folder ${data.root}/${j.folder}`), steps];
+    const kids = [window.TLStepper(FLOW.episode, at, j.status === 'done'), h('h3', null, j.title || j.folder), h('p', { class: 'tl-note' }, `${STATUS[j.status] || j.status} · ${when(j.created)}`), steps];
     if (j.status === 'error') {
       kids.push(h('p', { class: 'mp4-err' }, j.error || 'Stopped.'),
         h('button', { class: 'btn', type: 'button', onclick: async () => { await api(j.steps && j.steps.upload ? 'render' : 'retry', { job: j.folder }); refresh(); } }, 'Retry'));
@@ -165,12 +175,8 @@
       kids.push(h('video', { src: file(j.video), controls: true, class: 'mp4-video', preload: 'metadata' }),
         h('div', { class: 'mp4-row' }, h('button', { class: 'btn', type: 'button', onclick: () => api('open', { job: j.folder, what: 'video' }) }, 'Show MP4 in folder')));
     }
-    kids.push(h('section', { class: 'ep-step' }, h('h4', null, 'Publish'), window.TLPublish.box({
-      pub: j.publish, canWrite: true,
-      write: async () => (j.publish = (await api('publish', { job: j.folder })).publish),
-      save: async (f) => (j.publish = (await api('publish', { job: j.folder, save: true, ...f })).publish),
-    })));
-    kids.push(h('div', { class: 'mp4-row' }, h('button', { class: 'btn', type: 'button', onclick: () => api('open', { job: j.folder, what: 'folder' }) }, 'Open folder')));
+    kids.push(h('div', { class: 'mp4-row' }, h('button', { class: 'btn', type: 'button', onclick: () => api('open', { job: j.folder, what: 'folder' }) }, 'Open folder'),
+      j.status === 'done' && j.video ? h('button', { class: 'btn', type: 'button', onclick: () => window.TLPub && window.TLPub.open('c:' + j.folder) }, 'Supercast title →') : null));
     put(detail, h('div', { class: 'tl-card' }, kids));
   }
   window.TLVideo = { select: (key) => { cur = key; refresh(); } };
