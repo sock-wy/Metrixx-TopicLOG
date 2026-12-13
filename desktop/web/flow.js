@@ -214,7 +214,7 @@
           h('button', { type: 'button', class: 'btn primary', onclick: () => open.video() }, 'Make video'),
           h('button', { type: 'button', class: 'btn', onclick: () => open.pub() }, 'Supercast summary'),
           h('a', { class: 'btn', href: i.url, download: i.file || '' }, 'Download')))];
-    }));
+    }).flat());
   }
   au.onShow = drawAudio;
 

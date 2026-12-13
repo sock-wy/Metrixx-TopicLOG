@@ -137,7 +137,7 @@
         e.stopPropagation();
         if (!confirm(`Delete "${x.title}" and its folder? This cannot be undone.`)) return;
         try { await x.del(); if (cur === x.key) cur = null; if (window.TLMaker) window.TLMaker.stop(); refresh(); } catch (err) { alert(err.message); }
-      } }, '×'))]) : h('p', { class: 'tl-note' }, 'No videos yet.'));
+      } }, '×'))]).flat() : h('p', { class: 'tl-note' }, 'No videos yet.'));
     draw();
     clearTimeout(timer);
     if (!page.hidden && data.jobs.some((j) => ['queued', 'running', 'rendering'].includes(j.status))) timer = setTimeout(refresh, 3000);
