@@ -148,3 +148,5 @@ html #dash-root.apps-mode .tl-tabs { display: none; }
 #dash-root .flow-main .pill { margin-left: 8px; }
 #dash-root .flow-audio audio { flex: 1 1 240px; max-width: 360px; }
 #dash-root .flow-bucket { margin: 14px 0 4px; font-family: var(--mx-mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--mx-muted); }
+
+html[data-server] #dash-root .local-only { display: none; }  /* opens a folder on the machine that runs Topic Log: useless on the server */

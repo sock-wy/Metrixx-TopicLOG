@@ -12,7 +12,7 @@
       $('ab-refresh').disabled = s.running;
       const ds = s.drive_sync;
       if (ds) $('ab-text').textContent += ds.ok ? ` · Drive synced ${fmt(ds.at)}` : ` · Drive sync failed: ${ds.error}`;
-      if (s.server) { $('ab-quit').hidden = true; $('ab-folder').hidden = true; }  // on the server: nothing to quit, files are in the shared drive
+      if (s.server) { $('ab-quit').hidden = true; $('ab-folder').hidden = true; document.documentElement.dataset.server = '1'; }  // .local-only buttons (open a Finder folder) hide on the server  // on the server: nothing to quit, files are in the shared drive
       status = s;
       const on = (s.schedule || []).filter((x) => x.on).map((x) => x.t);
       $('ab-sched-sum').textContent = on.join(' · ') + ' CT' + (s.weekdays_only ? ' (weekdays)' : '');

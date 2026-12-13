@@ -175,9 +175,10 @@
     }
     if (j.status === 'done' && j.video) {
       kids.push(h('video', { src: file(j.video), controls: true, class: 'mp4-video', preload: 'metadata' }),
-        h('div', { class: 'mp4-row' }, h('button', { class: 'btn', type: 'button', onclick: () => api('open', { job: j.folder, what: 'video' }) }, 'Show MP4 in folder')));
+        h('div', { class: 'mp4-row' }, h('a', { class: 'btn primary', href: file(j.video), download: j.video }, 'Download MP4'),
+          h('button', { class: 'btn local-only', type: 'button', onclick: () => api('open', { job: j.folder, what: 'video' }) }, 'Show MP4 in folder')));
     }
-    kids.push(h('div', { class: 'mp4-row' }, h('button', { class: 'btn', type: 'button', onclick: () => api('open', { job: j.folder, what: 'folder' }) }, 'Open folder'),
+    kids.push(h('div', { class: 'mp4-row' }, h('button', { class: 'btn local-only', type: 'button', onclick: () => api('open', { job: j.folder, what: 'folder' }) }, 'Open folder'),
       j.status === 'done' && j.video ? h('button', { class: 'btn', type: 'button', onclick: () => window.TLPub && window.TLPub.open('c:' + j.folder) }, 'Supercast title →') : null));
     put(detail, h('div', { class: 'tl-card' }, kids));
   }

@@ -52,7 +52,7 @@
       ${s.mode !== 'mp3' ? `<details class="mkr-own"><summary>Ask Claude to rewrite</summary>
         <div class="mp4-row"><input class="ep-input" id="mkr-rnotes" placeholder="e.g. shorter, more on gold, fewer numbers"><label><input type="number" id="mkr-rmin" value="${Math.max(0.5, words / WPM).toFixed(1)}" step="0.5" style="width:5rem"> min</label><button class="btn" type="button" id="mkr-rw">Rewrite</button></div></details>` : ''}
       <div class="mp4-row mkr-go"><b>Step 3</b><button class="btn primary" type="button" id="mkr-render">${s.video ? 'Make the video again' : 'Make video'}</button><span class="tl-note">Saves the script, records the voice, renders on Shotstack (uses credits, about 3–6 minutes).</span></div>` : ''}
-      <div class="mp4-row">${s.video ? '<button class="btn" type="button" data-open="video">Show MP4 in folder</button>' : ''}<button class="btn" type="button" data-open="folder">Open folder</button>${working ? '' : '<button class="btn" type="button" id="mkr-del">Delete</button>'}</div>
+      <div class="mp4-row">${s.video ? `<a class="btn primary" href="${file(s.id, encodeURIComponent(s.video))}" download="${esc(s.video)}">Download MP4</a><button class="btn local-only" type="button" data-open="video">Show MP4 in folder</button>` : ''}<button class="btn local-only" type="button" data-open="folder">Open folder</button>${working ? '' : '<button class="btn" type="button" id="mkr-del">Delete</button>'}</div>
     </div>`;
     box.querySelector('.mkr-stepper').replaceWith(window.TLStepper(label, at, s.status === 'done' && !working));
     box.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => api(`job/${encodeURIComponent(s.id)}/open`, { what: b.dataset.open }).catch(() => {})));

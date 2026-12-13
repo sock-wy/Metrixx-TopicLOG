@@ -78,7 +78,7 @@
   const listCard = h('div', { class: 'tl-card' },
     h('h3', null, 'MP3s'),
     h('div', { class: 'mp4-row' }, checkBtn, upBtn, skipBtn, h('label', { class: 'sc-inline' }, allBox, ' Show uploaded and older versions'),
-      h('button', { class: 'btn', type: 'button', onclick: () => api('open', {}) }, 'Open folder'), msg),
+      h('button', { class: 'btn local-only', type: 'button', onclick: () => api('open', {}) }, 'Open folder'), msg),
     listBox, logBox);
   page.append(setCard, listCard);
 
