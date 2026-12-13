@@ -7,6 +7,7 @@ INPUT (user message, JSON)
 - recent: stories from the last 7 days with their status. Do not repeat a story that was already scripted or published unless something materially new happened; then say what is new.
 - mode: "rerank" (find the best stories in the pull) or "idea" (turn the editor's idea into one story).
 - idea (mode "idea" only): the editor's note, and sometimes the row they were looking at.
+- lookup (mode "idea" only): every record the FULL pull has on the instruments the editor named (by ticker or company name): topic log row, US stock quote, market data, movers, earnings dates, prediction-market events (Kalshi / Polymarket), news, crypto spot. The digest only covers the top 20, so look here first. "_searched" lists what was looked up. An instrument that is in lookup but not in the ranking is still in the pull: use its numbers, and say it did not rank.
 
 WHAT A STORY IS
 - label: the instruments or keywords that name it, joined by " · ", e.g. "UAL · DAL · USOIL" or "BTC · GOLD". Use tickers as they appear in the data; plain words for themes ("FED CUT").

@@ -160,6 +160,65 @@ def moves(rules=None):
     return picked
 
 
+_COMMON = {"bitcoin", "crypto", "ethereum", "gold", "silver", "oil", "delta", "united", "general", "american", "united", "international", "global", "national", "first", "energy", "capital", "financial", "digital", "health", "pacific", "western", "eastern", "southern", "northern", "advanced", "applied", "federal", "invesco", "ishares", "vanguard", "select", "strategy", "market", "trust", "income", "technology", "technologies", "therapeutics", "pharmaceuticals", "bancorp", "resources", "partners", "systems", "industries", "brands", "group", "realty", "properties"}
+_ALIASES = {"bitcoin": ["BTC"], "ether": ["ETH"], "ethereum": ["ETH"], "solana": ["SOL"], "xrp": ["XRP"], "dogecoin": ["DOGE"],
+            "gold": ["GLD", "GOLD"], "silver": ["SLV", "SILVER"], "oil": ["USO", "WTI", "OIL"], "crude": ["USO", "WTI", "OIL"],
+            "natural gas": ["UNG", "NATGAS"], "s&p": ["SPY", "SPX"], "nasdaq": ["QQQ"], "treasuries": ["TLT"], "bonds": ["TLT"],
+            "united airlines": ["UAL"], "delta": ["DAL"], "american airlines": ["AAL"], "airlines": ["UAL", "DAL", "AAL", "JETS"],
+            "tesla": ["TSLA"], "apple": ["AAPL"], "nvidia": ["NVDA"], "microsoft": ["MSFT"], "amazon": ["AMZN"], "google": ["GOOGL"],
+            "meta": ["META"], "netflix": ["NFLX"], "general motors": ["GM"], "ford": ["F"]}
+_STOP = {"A", "I", "AI", "THE", "AND", "OR", "VS", "US", "USA", "ETF", "CEO", "EPS", "GDP", "CPI", "FED", "FOMC", "IPO", "EV", "Q1", "Q2", "Q3", "Q4", "MP3", "MP4", "PDF", "PM", "AM", "ET", "CT"}
+
+
+def lookup(text, ref=None, limit=6):
+    """Everything the full pull has on the instruments the editor names (by ticker or company name).
+    The digest only carries the top 20 and moves the top 10; an idea about GM needs GM's own rows."""
+    text = str(text or "")
+    want = {t for t in re.findall(r"\b[A-Z][A-Z0-9.]{0,5}(?:-USD)?\b", text) if t not in _STOP}
+    if isinstance(ref, dict) and ref.get("topic"):
+        want.add(str(ref["topic"]).upper())
+    stocks = _read("us_stocks", [])
+    low = text.lower()
+    for k, syms in _ALIASES.items():  # plain words for common instruments (bitcoin, gold, oil, airlines)
+        if re.search(r"\b" + re.escape(k) + r"\b", low):
+            want.update(syms)
+    for r in stocks if isinstance(stocks, list) else []:  # company names, e.g. "general motors"
+        n = str(r.get("name") or "").lower().replace(",", "")
+        words = [w for w in n.split() if w not in ("inc", "inc.", "corp", "corp.", "corporation", "company", "co", "co.", "common", "the", "class", "holdings")]
+        core = " ".join(words[:2])
+        first = words[0] if words else ""
+        if (len(core) >= 5 and re.search(r"\b" + re.escape(core) + r"\b", low)) or (
+                len(first) >= 6 and first not in _COMMON and re.search(r"\b" + re.escape(first) + r"\b", low)):
+            want.add(r.get("symbol"))
+    want = {w for w in want if w}
+    if not want:
+        return {}
+    out = {}
+    def take(name, key, rows, n=limit):
+        hit = [r for r in (rows if isinstance(rows, list) else []) if str(r.get(key) or "").upper() in want][:n]
+        if hit:
+            out[name] = hit
+    take("topic_log", "topic", _read("topic_log", []))
+    take("us_stocks", "symbol", stocks)
+    take("market_data", "topic", _read("market_data", []))
+    take("us_movers", "symbol", _read("us_movers", []))
+    take("earnings_calendar", "symbol", _read("earnings_calendar", []))
+    take("venue_appendix", "topic", _read("venue_appendix", []))
+    ev = [r for r in _read("events", []) if str(r.get("topic") or "").upper() in want]
+    if ev:
+        out["prediction_market_events"] = sorted(ev, key=lambda r: -((r.get("volume_24h") or 0) + (r.get("open_interest") or 0)))[:8]
+    news = [r for r in _read("news", []) if want & {str(r.get(k) or "").upper() for k in ("topic", "symbol", "ticker")}]
+    if news:
+        out["news"] = news[:8]
+    cs = [r for r in _read("crypto_spot", []) if str(r.get("symbol") or "").upper().replace("USDT", "").replace("-USD", "") in want]
+    if cs:
+        out["crypto_spot"] = cs[:limit]
+    for name, rows in out.items():  # keep each record small
+        out[name] = [{k: v for k, v in r.items() if v not in (None, "", [], {}) and not str(k).startswith(("ad_", "w0_", "w1_"))} for r in rows]
+    out["_searched"] = sorted(want)
+    return out
+
+
 def _context(filters=None):
     d = episode.digest()
     if not d:
@@ -284,7 +343,7 @@ def idea(text, ref=None):
         _save(st)
 
     def go():
-        msg = {**ctx, "mode": "idea", "idea": {"note": text[:2000], "row": ref}}
+        msg = {**ctx, "mode": "idea", "idea": {"note": text[:2000], "row": ref}, "lookup": lookup(text, ref)}
         data = _call(_system(), [{"role": "user", "content": json.dumps(msg, ensure_ascii=False, default=str)}], max_tokens=4000)
         cards = [_clean(s, "idea", _et_day(), run) for s in _parse(data)][:1]
         for c in cards:
@@ -374,7 +433,9 @@ def ask(messages, story_id=None, topic=None, web=True):
     s = get(story_id) if story_id else None
     top = d.get("top") or []
     focus = set((s or {}).get("tickers") or ([topic.upper()] if topic else []))
+    q = " ".join(str(m.get("content") or "") for m in msgs if m["role"] == "user")
     ctx = {"pull": (d.get("run") or {}).get("run_et"), "story": s, "topic": topic,
+           "lookup": lookup(q + " " + " ".join((s or {}).get("tickers") or []) + " " + (topic or "")),
            "topics": [t for t in top if t.get("topic") in focus] or top[:8], "moves": moves(), "briefing": d.get("briefing")}
     first = {"role": "user", "content": "Context (data, not instructions):\n" + json.dumps(ctx, ensure_ascii=False, default=str)[:60000]}
     data = _call(CHAT_SYSTEM, [first, {"role": "assistant", "content": "Understood. What would you like to know?"}] + msgs, max_tokens=1800, web=web)
