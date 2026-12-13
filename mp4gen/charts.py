@@ -1,4 +1,6 @@
-"""Step 4: one PNG per scene (templates/scene.html, ApexCharts + DXcharts), and a contact sheet to review.
+"""Step 4: one PNG per scene (templates/scene.html, ApexCharts + DXcharts or TradingView Lightweight Charts), and a contact sheet to review.
+
+Price-chart engine: "dxcharts" (default) or "lwc" (TradingView Lightweight Charts), from data["chart_engine"] or MP4_CHART_ENGINE.
 
 Renderer: Playwright when installed, else Chrome / Edge in headless mode (no extra package needed)."""
 from __future__ import annotations
@@ -33,6 +35,7 @@ def prepare(job: pathlib.Path, plan: dict, data: dict) -> pathlib.Path:
             t.unlink()
         shutil.copyfile(f, t)  # content only: don't carry the bundle's read-only mode
     (d / "plan.js").write_text("const PLAN = " + json.dumps(plan, ensure_ascii=False) + ";\n", encoding="utf-8")
+    data = {**data, "chart_engine": os.environ.get("MP4_CHART_ENGINE") or data.get("chart_engine") or "dxcharts"}
     (d / "data.js").write_text("const DATA = " + json.dumps(data) + ";\n", encoding="utf-8")
     return d
 

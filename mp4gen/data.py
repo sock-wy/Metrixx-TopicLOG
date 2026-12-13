@@ -77,6 +77,8 @@ def facts(cs, event_date):
     if i >= 22:
         sd = statistics.stdev(rets[i - 21:i - 1])
         f["sigma"] = round(abs(rets[i - 1]) / sd, 1) if sd else None
+        f["sd_pct"] = round(sd * 100, 3)  # 20-day daily σ, for the ±σ bands on the chart
+        f["prev_close"] = round(closes[i - 1], 4)
         vols = [c["volume"] for c in cs[i - 20:i] if c["volume"]]
         f["volume_vs_20d"] = round(cs[i]["volume"] / statistics.mean(vols), 1) if vols and cs[i]["volume"] else None
     prev_year = [c for c, d in zip(closes, days) if d[:4] < days[i][:4]]

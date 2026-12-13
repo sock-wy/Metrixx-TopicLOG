@@ -3,6 +3,7 @@
 <link rel="stylesheet" href="theme.css">
 <script src="apexcharts.min.js"></script>
 <script src="dxchart.min.js"></script>
+<script src="lightweight-charts.js"></script>
 <script src="plan.js"></script>
 <script src="data.js"></script>
 </head>
@@ -56,13 +57,8 @@ if (S.type === 'title') {
   }).render();
 } else if (S.type === 'price') {
   F.innerHTML = head() + `<div class="body"><div id="chart" style="position:absolute; inset:0"></div><div class="tag"><b id="tm"></b><span id="ts"></span></div></div>`;
-  const chart = DXChart.createChart(document.getElementById('chart'), {
-    components: { chart: { type: 'candle' }, volumes: { visible: true, showSeparately: true }, crossTool: { type: 'none' }, waterMark: { visible: false } },
-    colors: { chartAreaTheme: { backgroundColor: '#14161D', gridColor: '#2A2E3A' }, candleTheme: { upColor: '#34D399', downColor: '#F05252', upWickColor: '#34D399', downWickColor: '#F05252' } },
-  });
   const P = (DATA.prices || {})[S.ticker] || { candles: [], facts: {} };
-  chart.setData({ candles: P.candles, instrument: { symbol: S.ticker, priceIncrements: [0.01] } });
-  if (P.candles.length) chart.data.setTimestampRange(P.candles[Math.max(0, P.candles.length - (S.days || 130))].timestamp, P.candles[P.candles.length - 1].timestamp + 3 * 864e5, true);
+  if (DATA.chart_engine === 'lwc' && window.LightweightCharts) lwcPrice(P); else dxPrice(P);
   const f = P.facts || {};
   document.getElementById('tm').textContent = f.move_pct != null ? `${f.move_pct > 0 ? '+' : ''}${f.move_pct}%` : '';
   document.getElementById('tm').style.color = (f.move_pct || 0) < 0 ? '#F05252' : '#34D399';
@@ -74,6 +70,39 @@ if (S.type === 'title') {
 } else if (S.type === 'signoff') {
   F.className += ' sign';
   F.innerHTML = `<div class="hl">Listen to the markets.<br><em>Learn the play.</em></div><div class="disc">${esc(S.text || '')}</div>`;
+}
+function dxPrice(P) {
+  const chart = DXChart.createChart(document.getElementById('chart'), {
+    components: { chart: { type: 'candle' }, volumes: { visible: true, showSeparately: true }, crossTool: { type: 'none' }, waterMark: { visible: false } },
+    colors: { chartAreaTheme: { backgroundColor: '#14161D', gridColor: '#2A2E3A' }, candleTheme: { upColor: '#34D399', downColor: '#F05252', upWickColor: '#34D399', downWickColor: '#F05252' } },
+  });
+  chart.setData({ candles: P.candles, instrument: { symbol: S.ticker, priceIncrements: [0.01] } });
+  if (P.candles.length) chart.data.setTimestampRange(P.candles[Math.max(0, P.candles.length - (S.days || 130))].timestamp, P.candles[P.candles.length - 1].timestamp + 3 * 864e5, true);
+}
+// TradingView Lightweight Charts: candles, volume pane, ±1σ / ±2σ bands around the previous close, a marker on the event day.
+function lwcPrice(P) {
+  const L = LightweightCharts, f = P.facts || {}, el = document.getElementById('chart');
+  const chart = L.createChart(el, { width: el.clientWidth, height: el.clientHeight,
+    layout: { background: { type: 'solid', color: '#14161D' }, textColor: '#9AA0AA', fontSize: 20, fontFamily: 'system-ui, sans-serif', attributionLogo: true,
+              panes: { separatorColor: '#2A2E3A' } },
+    grid: { vertLines: { color: '#1F222C' }, horzLines: { color: '#2A2E3A' } },
+    rightPriceScale: { borderColor: '#2A2E3A' }, timeScale: { borderColor: '#2A2E3A', rightOffset: 3 },
+    crosshair: { mode: L.CrosshairMode.Hidden }, handleScroll: false, handleScale: false });
+  const t = (c) => Math.floor(c.timestamp / 1000);
+  const candles = chart.addSeries(L.CandlestickSeries, { upColor: '#34D399', downColor: '#F05252', wickUpColor: '#34D399', wickDownColor: '#F05252',
+    borderVisible: false, priceLineVisible: false, lastValueVisible: true });
+  candles.setData(P.candles.map((c) => ({ time: t(c), open: c.open, high: c.hi, low: c.lo, close: c.close })));
+  const vol = chart.addSeries(L.HistogramSeries, { priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false }, 1);
+  vol.setData(P.candles.map((c) => ({ time: t(c), value: c.volume, color: c.close >= c.open ? 'rgba(52,211,153,.45)' : 'rgba(240,82,82,.45)' })));
+  chart.panes()[1]?.setHeight(170);
+  if (f.prev_close && f.sd_pct) [1, 2].forEach((k) => [1, -1].forEach((s) => candles.createPriceLine({
+    price: f.prev_close * (1 + s * k * f.sd_pct / 100), color: k === 2 ? '#E8B84B' : '#4B5160', lineWidth: 2, lineStyle: L.LineStyle.Dashed,
+    axisLabelVisible: true, title: `${s > 0 ? '+' : '−'}${k}σ` })));
+  const ev = P.candles.find((c) => new Date(c.timestamp).toISOString().slice(0, 10) === f.date);
+  if (ev && L.createSeriesMarkers) L.createSeriesMarkers(candles, [{ time: t(ev), position: (f.move_pct || 0) < 0 ? 'belowBar' : 'aboveBar',
+    color: '#E8B84B', shape: (f.move_pct || 0) < 0 ? 'arrowUp' : 'arrowDown', text: f.sigma != null ? f.sigma + 'σ' : '' }]);
+  const n = P.candles.length;
+  if (n) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - (S.days || 130)), to: n + 2 });
 }
 document.title = 'ready';
 </script></body></html>
