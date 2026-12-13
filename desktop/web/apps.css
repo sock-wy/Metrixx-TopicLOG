@@ -131,3 +131,20 @@ html #dash-root.apps-mode .tl-tabs { display: none; }
 #dash-root .apps-main .mp4-del:hover, #dash-root .apps-main .mp4-del:focus-visible { opacity: 1; background: rgba(255, 255, 255, .08); color: var(--color-fg); }
 #dash-root .apps-main .pub-up summary { cursor: pointer; }
 #dash-root .apps-main .pub-up .ep-new { margin-top: 10px; }
+
+/* Listening to Market flow (flow.js): Moves, Today, Audio, date buckets */
+#dash-root .flow-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+#dash-root .flow-chip { cursor: pointer; border: 0; font: inherit; font-size: 12px; }
+#dash-root .flow-act { display: inline-flex; flex-wrap: wrap; gap: 6px; white-space: nowrap; }
+#dash-root .flow-table td { vertical-align: middle; }
+#dash-root .flow-table td.pos { color: var(--mx-up, #34D399); } #dash-root .flow-table td.neg { color: var(--mx-down, #F05252); }
+#dash-root .flow-rules { margin: 8px 0; } #dash-root .flow-t { font-size: 13px; }
+#dash-root .flow-list { overflow-x: auto; }
+#dash-root .flow-day summary { cursor: pointer; }
+#dash-root .flow-rows { display: flex; flex-direction: column; margin-top: 8px; }
+#dash-root .flow-row, #dash-root .flow-audio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-top: 1px solid var(--mx-rule); }
+#dash-root .flow-date { font-family: var(--mx-mono); font-size: 12px; color: var(--mx-muted); min-width: 6.5em; }
+#dash-root .flow-main { flex: 1 1 220px; min-width: 0; }
+#dash-root .flow-main .pill { margin-left: 8px; }
+#dash-root .flow-audio audio { flex: 1 1 240px; max-width: 360px; }
+#dash-root .flow-bucket { margin: 14px 0 4px; font-family: var(--mx-mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--mx-muted); }

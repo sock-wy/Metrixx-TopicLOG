@@ -128,14 +128,16 @@
         sub: `${KIND[j.mode] || j.mode} · ${j.busy ? 'Working…' : (STATUS[j.status] || j.status)}`, busy: j.busy, del: () => fetch(`/api/mkr/job/${encodeURIComponent(j.id)}/delete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.json()).then((r) => { if (r.error) throw new Error(r.error); }) }))]
       .sort((a, b) => (a.sort < b.sort ? 1 : -1));
     if (!cur || !all.some((x) => x.key === cur)) cur = all.length ? all[0].key : null;
-    put(list, all.length ? all.map((x) => h('div', { class: 'mp4-item' + (x.key === cur ? ' on' : ''), role: 'button', tabindex: '0',
+    const bucket = (at) => { const d = at ? new Date(at) : null; if (!d || isNaN(d)) return 'Older'; const n = Math.round((new Date().setHours(12, 0, 0, 0) - new Date(d).setHours(12, 0, 0, 0)) / 864e5); return n <= 0 ? 'Today' : n === 1 ? 'Yesterday' : n < 7 ? 'This week' : 'Older'; };
+    let lastB = null;
+    put(list, all.length ? all.map((x) => [(() => { const b = bucket(x.at); if (b === lastB) return null; lastB = b; return h('h4', { class: 'flow-bucket' }, b); })(), h('div', { class: 'mp4-item' + (x.key === cur ? ' on' : ''), role: 'button', tabindex: '0',
         onclick: () => { cur = x.key; refresh(); }, onkeydown: (e) => { if (e.key === 'Enter') { cur = x.key; refresh(); } } },
       h('b', null, x.title), h('span', { class: 'mp4-when' }, when(x.at)), h('span', null, x.sub),
       x.busy ? null : h('button', { type: 'button', class: 'mp4-del', title: 'Delete this video', 'aria-label': 'Delete ' + x.title, onclick: async (e) => {
         e.stopPropagation();
         if (!confirm(`Delete "${x.title}" and its folder? This cannot be undone.`)) return;
         try { await x.del(); if (cur === x.key) cur = null; if (window.TLMaker) window.TLMaker.stop(); refresh(); } catch (err) { alert(err.message); }
-      } }, '×'))) : h('p', { class: 'tl-note' }, 'No videos yet.'));
+      } }, '×'))]) : h('p', { class: 'tl-note' }, 'No videos yet.'));
     draw();
     clearTimeout(timer);
     if (!page.hidden && data.jobs.some((j) => ['queued', 'running', 'rendering'].includes(j.status))) timer = setTimeout(refresh, 3000);

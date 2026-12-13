@@ -1,4 +1,4 @@
-// Audio (Apps): make an MP3 in Jim's voice three ways, then review -> approve -> MP3.
+// Script (Listening to Market; tab id kept as "episode"): write a script, approve it, make an MP3 in Jim's voice three ways, then review -> approve -> MP3.
 //   From a topic: Claude drafts the script from this pull's digest (with web search).
 //   From HTML / PDF: Claude writes a spoken script that describes the page or PDF.
 //   My own script: paste a finished script (e.g. Jim's); no Claude draft.
@@ -284,6 +284,15 @@
   });
   bar.insertBefore(kBtn, quit); bar.insertBefore(kForm, quit);
 
-  window.TLEpisode = { open: (id) => open(id) };
+  window.TLEpisode = {
+    open: (id) => open(id),
+    draft: async (topic, style) => {  // Changes › Moves "Generate script": show Script and draft this topic right away
+      show();
+      if (!guard()) return;
+      newMsg.textContent = `Drafting a script for ${topic}…`;
+      try { const r = await api('new', { topic, style: style || 'market' }); dirty = false; await open(r.id); newMsg.textContent = ''; } catch (e) { newMsg.textContent = e.message; }
+      refresh();
+    },
+  };
   if (location.hash === '#episode') show(); else refresh();
 })();

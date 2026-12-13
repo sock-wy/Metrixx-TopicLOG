@@ -1,4 +1,5 @@
-// Apps as one app: a left nav (Audio · Video · Supercast · Topic card · Library) and a workspace on the right.
+// Listening to Market (was Apps): a left nav in workflow order (Today · Topic card · Script · Audio · Video · Supercast summary · Library)
+// and a workspace on the right. Today and Audio come from flow.js.
 // The pages themselves come from episode.js (Audio), mp4.js + maker.js (Video), publishapp.js (Supercast) and card.js (Topic card);
 // this file moves them into the shell, adds the Library (every MP3 and MP4 in one list, /api/lib/) and keeps the nav in step.
 (function () {
@@ -20,13 +21,18 @@
     mp4: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="m16 10 5-3v10l-5-3"/></svg>',
     card: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 15v2M12 11v6M16 8v9"/></svg>',
     pub: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 15 2 2 4-4"/></svg>',
+    today: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    audio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>',
+    script: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h4"/></svg>',
     library: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v14h-4z"/><path d="m16.5 5.6 3.8-1 3.1 13.5-3.8 1z" transform="translate(-2 0)"/></svg>',
   };
   const NAV = [
-    ['episode', 'Audio', 'MP3 in Jim\'s voice', 'An MP3 in Jim\'s voice from a topic, an HTML page or PDF, or your own script. Script first, then audio.'],
+    ['today', 'Today', 'Every topic, step by step', 'The topics being worked on, by date. Each chip is a step: card, script, audio, video, Supercast. Click one to go there.'],
+    ['card', 'Topic card', 'Analysis of one topic', 'Any ranked topic as a one-page card or an Excel workbook. Moves in Changes open here with "View analysis".'],
+    ['episode', 'Script', 'Write and approve', 'A script from a topic, an HTML page or PDF, or your own. Approve it, then make the audio here or the video in Video.'],
+    ['audio', 'Audio', 'MP3 in Jim\'s voice', 'Every finished MP3: play, download, make the video, write the Supercast summary.'],
     ['mp4', 'Video', 'Narrated MP4', 'An MP4 from an episode\'s audio (chart scenes) or from an HTML page or PDF (screenshots). Review first, then render.'],
-    ['pub', 'Supercast', 'Title and description', 'Title (≤ 25) and description (≤ 40) for any finished audio or video, or a recording made elsewhere.'],
-    ['card', 'Topic card', 'One topic, one page', 'Any ranked topic as a one-page card or an Excel workbook.'],
+    ['pub', 'Supercast summary', 'Title and description', 'Title (≤ 25) and description (≤ 40) for any finished audio or video, or a recording made elsewhere.'],
     ['library', 'Library', 'Every MP3 and MP4', 'Everything made here: play, download, delete.'],
   ];
 
@@ -44,17 +50,17 @@
   tabsNav.addEventListener('click', (e) => { const b = e.target.closest('.tl-tab'); if (b && b !== libTab) { libPage.hidden = true; libTab.setAttribute('aria-selected', 'false'); } });
 
   // ---------------------------------------------------------------- the shell
-  const navBox = h('nav', { class: 'apps-nav', 'aria-label': 'Apps' },
-    h('p', { class: 'apps-nav-label' }, 'Apps'),
+  const navBox = h('nav', { class: 'apps-nav', 'aria-label': 'Listening to Market' },
+    h('p', { class: 'apps-nav-label' }, 'Listening to Market'),
     NAV.map(([id, label, sub]) => h('button', { type: 'button', class: 'apps-nav-item', 'data-id': id, onclick: () => { const t = document.getElementById('tab-' + id); if (t) t.click(); } },
-      h('span', { class: 'apps-ico', html: ICON[id] }), h('span', { class: 'apps-nav-text' }, h('b', null, label), h('small', null, sub)),
+      h('span', { class: 'apps-ico', html: ICON[id === 'episode' ? 'script' : id] }), h('span', { class: 'apps-nav-text' }, h('b', null, label), h('small', null, sub)),
       h('span', { class: 'apps-count', 'data-count': id }))));
   const headTitle = h('h2', { class: 'apps-title' });
   const headSub = h('p', { class: 'apps-sub' });
   const main = h('div', { class: 'apps-main' }, h('header', { class: 'apps-head' }, headTitle, headSub));
   const shell = h('div', { class: 'apps-shell', hidden: true }, navBox, main);
   tabsNav.after(shell);
-  for (const id of ['episode', 'mp4', 'pub', 'card']) { const p = document.getElementById(id); if (p) main.append(p); }
+  for (const id of ['today', 'card', 'episode', 'audio', 'mp4', 'pub']) { const p = document.getElementById(id); if (p) main.append(p); }
   main.append(libPage);
 
   function sync() {
@@ -69,7 +75,7 @@
 
   // nav counts from the Library list
   function counts(items) {
-    const n = { episode: items.filter((i) => i.kind === 'audio').length, mp4: items.filter((i) => i.kind === 'video').length, library: items.length };
+    const n = { episode: items.filter((i) => i.kind === 'audio').length, audio: items.filter((i) => i.kind === 'audio' && i.status === 'audio').length, mp4: items.filter((i) => i.kind === 'video').length, library: items.length };
     navBox.querySelectorAll('[data-count]').forEach((s) => { const v = n[s.dataset.count]; s.textContent = v ? String(v) : ''; });
   }
 
@@ -159,7 +165,7 @@
           onchange: (e) => { e.target.checked ? st.sel.add(i.key) : st.sel.delete(i.key); draw(); } })),
         h('span', { class: 'lib-kind ' + i.kind, html: i.kind === 'audio' ? ICON.episode : ICON.mp4, title: i.kind === 'audio' ? 'Audio (MP3)' : 'Video (MP4)' }),
         h('div', { class: 'lib-main' },
-          h('button', { type: 'button', class: 'lib-title', onclick: () => openItem(i), title: 'Open in ' + (i.kind === 'audio' ? 'Audio' : 'Video') }, i.title),
+          h('button', { type: 'button', class: 'lib-title', onclick: () => openItem(i), title: 'Open in ' + (i.kind === 'audio' ? 'Script' : 'Video') }, i.title),
           h('div', { class: 'lib-meta' }, h('span', null, i.source || '–'), i.topic ? h('span', null, i.topic) : null, h('span', null, fmtDate(i.date)),
             links.map((l) => h('button', { type: 'button', class: 'lib-link', onclick: () => openItem(l), title: 'Open ' + l.title },
               (l.kind === 'video' ? '→ video · ' : '← audio · ') + l.title)))),

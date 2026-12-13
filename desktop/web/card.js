@@ -30,7 +30,7 @@
   const find = h('input', { class: 'ep-input short', type: 'search', placeholder: 'Find a ticker', 'aria-label': 'Find a ticker' });
   const msg = h('span', { class: 'ep-msg' });
   const frame = h('iframe', { class: 'card-frame', title: 'Topic card preview' });
-  let all = [];
+  let all = [], want = null;
   const exp = (format) => async () => {
     if (!sel.value) return;
     msg.textContent = format === 'xlsx' ? 'Building the workbook…' : 'Saving…';
@@ -62,8 +62,10 @@
       all = d.topics || [];
       sel.replaceChildren(...(all.length ? all.map((t) => h('option', { value: t.topic }, `#${t.rank} ${t.topic} · ${t.name || ''}`)) : [h('option', { value: '' }, 'No pull yet')]));
       if (keep && all.some((t) => t.topic === keep)) sel.value = keep;
+      if (want) { if (!all.some((t) => t.topic === want)) sel.prepend(h('option', { value: want }, want)); sel.value = want; want = null; }
       preview();
     } catch (e) { msg.textContent = String(e.message || e); }
   }
+  window.TLCard = { open: (t) => { want = t; show(); } };  // from Changes › Moves and Today
   if (location.hash === '#card') show();
 })();
