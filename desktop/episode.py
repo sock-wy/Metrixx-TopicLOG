@@ -214,6 +214,12 @@ def _parse(data):
 def _first_message(ep, d):
     pick = (f"Cover this topic: {ep['topic']}." if ep.get("topic")
             else "Pick the topic yourself (rank 1 unless a top-3 topic has a clearly stronger story).")
+    if ep.get("story"):  # a story card from Stories (Rerank or an idea): cover the whole story, not just its first ticker
+        st = ep["story"]
+        pick = ("Cover this STORY (the editor's card; its label may join several instruments or themes, cover them together). "
+                f"Set \"topic\" in your JSON to {st.get('label')!r}.\nStory card:\n" + json.dumps(
+                    {k: st.get(k) for k in ("label", "tickers", "keywords", "asset_classes", "type", "headline", "analysis", "evidence", "format")},
+                    ensure_ascii=False))
     return (f"Episode date: {ep['date']} (US Eastern).\n{pick}\n"
             f"Digest from the pull of {(d.get('run') or {}).get('run_et')} ET:\n\n" + json.dumps(d, ensure_ascii=False))
 
@@ -246,7 +252,7 @@ def _run(eid, fn):
     threading.Thread(target=work, daemon=True).start()
 
 
-def new(topic=None, style="market"):
+def new(topic=None, style="market", story=None):
     style = style if style in STYLES else "market"
     d = digest()
     if not d:
@@ -260,6 +266,9 @@ def new(topic=None, style="market"):
     name = next((t.get("name") for t in d.get("top", []) if t.get("topic") == topic), None)
     ep = {"id": eid, "created": now(), "date": et.strftime("%Y-%m-%d"), "topic": topic, "name": name,
           "run": d.get("run"), "status": "draft", "versions": [], "messages": None, "error": None, "style": style}
+    if story:
+        ep.update(story={k: story.get(k) for k in ("id", "label", "tickers", "keywords", "asset_classes", "type", "headline", "analysis", "evidence", "format")},
+                  title=story.get("label"))
     save(ep)
     _busy[eid] = "drafting"
 

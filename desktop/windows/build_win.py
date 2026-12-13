@@ -26,6 +26,8 @@ shutil.copy(ROOT / "desktop" / "episode.py", STAGE)
 shutil.copy(ROOT / "desktop" / "supercast.py", STAGE)
 shutil.copy(ROOT / "desktop" / "publish.py", STAGE)
 shutil.copy(ROOT / "desktop" / "topiccard.py", STAGE)
+shutil.copy(ROOT / "desktop" / "stories.py", STAGE)
+shutil.copy(ROOT / "desktop" / "story_prompt.md", STAGE)
 shutil.copy(ROOT / "desktop" / "episode_prompt.md", STAGE)
 shutil.copy(ROOT / "desktop" / "episode_prompt_teaching.md", STAGE)
 shutil.copy(ROOT / "desktop" / "episode_prompt_doc.md", STAGE)
@@ -62,6 +64,7 @@ PyInstaller.__main__.run([
     "--add-data", f"{STAGE / 'episode_prompt.md'}{sep}.",
     "--add-data", f"{STAGE / 'episode_prompt_teaching.md'}{sep}.",
     "--add-data", f"{STAGE / 'episode_prompt_doc.md'}{sep}.",
+    "--add-data", f"{STAGE / 'story_prompt.md'}{sep}.",
     "--add-data", f"{STAGE / 'rank_seed.json'}{sep}.",
     "--add-data", f"{STAGE / 'mp4gen' / 'templates'}{sep}mp4gen/templates",
     "--add-data", f"{STAGE / 'mp4gen' / 'plan_prompt.md'}{sep}mp4gen",

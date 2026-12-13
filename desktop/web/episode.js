@@ -37,6 +37,7 @@
   const page = h('section', { class: 'tl-page', id: 'episode', role: 'tabpanel', 'aria-labelledby': 'tab-episode', hidden: true });
   const last = pages().pop(); last.after(page);
   function show() {
+    if (editor.parentNode !== grid) { grid.append(editor); mounted = null; }
     pages().forEach((p) => { p.hidden = p !== page; });
     tabs.querySelectorAll('.tl-tab').forEach((b) => b.setAttribute('aria-selected', b === tab ? 'true' : 'false'));
     try { history.replaceState(null, '', '#episode'); } catch (e) { /* ignore */ }
@@ -106,7 +107,9 @@
   const newCard = h('div', { class: 'tl-card' }, h('div', { class: 'card-head' }, h('h3', null, 'New episode'), seg), wayBox);
   const list = h('div', { class: 'ep-list' });
   const editor = h('div', { class: 'tl-card' }, h('div', { class: 'ep-empty' }, 'Start a new episode above, or pick one on the left.'));
-  page.append(newCard, h('div', { class: 'ep-grid' }, h('div', { class: 'ep-list-wrap' }, h('p', { class: 'tl-note', style: 'margin-bottom:6px' }, 'Episodes'), list), editor));
+  const grid = h('div', { class: 'ep-grid' }, h('div', { class: 'ep-list-wrap' }, h('p', { class: 'tl-note', style: 'margin-bottom:6px' }, 'Episodes'), list), editor);
+  page.append(newCard, grid);
+  let mounted = null;  // Studio borrows the editor (TLEpisode.mount); Script takes it back when shown
 
   async function refresh() {
     let d;
@@ -136,7 +139,8 @@
       if (fresh && (fresh.busy || cur.busy) && !dirty) open(cur.id, true);
     }
     clearTimeout(timer);
-    if (d.episodes.some((e) => e.busy) && !page.hidden) timer = setTimeout(refresh, 3000);
+    if (d.episodes.some((e) => e.busy) && (!page.hidden || (mounted && mounted.isConnected && mounted.offsetParent))) timer = setTimeout(refresh, 3000);
+    if (window.TLStudio && mounted) window.TLStudio.changed(cur);
   }
 
   draftBtn.addEventListener('click', async () => {
@@ -286,6 +290,8 @@
 
   window.TLEpisode = {
     open: (id) => open(id),
+    mount: async (box, id) => { mounted = box; box.replaceChildren(editor); if (id) await open(id); else refresh(); },
+    current: () => cur,
     draft: async (topic, style) => {  // Changes › Moves "Generate script": show Script and draft this topic right away
       show();
       if (!guard()) return;

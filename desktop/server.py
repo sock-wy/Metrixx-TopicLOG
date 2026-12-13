@@ -132,6 +132,8 @@ import supercast as sc  # noqa: E402  (Supercast: check what is not uploaded; up
 import publish  # noqa: E402  (summary + title + description for Supercast, from a script or a transcript)
 import topiccard  # noqa: E402  (Apps → Topic card: one topic as an HTML card or an Excel workbook)
 episode.init(SUP, DATA, APP, EXE_DIR)
+import stories  # noqa: E402  (Stories: Claude reranks the whole pull into story cards; ideas; text-only chat)
+stories.init(SUP, DATA, APP)
 
 
 def load_settings():
@@ -310,6 +312,11 @@ def pull():
                            keys={k: s.get(k) for k in ("benzinga_key", "bigdata_key", "sec_contact") if s.get(k)})
         save_outputs(row)
         state.update(last_ok=dt.datetime.now(dt.timezone.utc).isoformat(), summary=row)
+        try:  # Stories: Claude reranks the pull into story cards (default: after the pick of record only)
+            hm = dt.datetime.now(_tz()).strftime("%H:%M")
+            stories.auto_after_pull(hm >= f"{int(PICK_SLOT[:2]):02d}:{int(PICK_SLOT[3:]) - 5:02d}", s.get("story_auto") or "record")
+        except Exception:
+            pass
     except Exception as e:
         state["error"] = f"{type(e).__name__}: {e}"
         (SUP / "last_error.txt").write_text(traceback.format_exc())
@@ -944,6 +951,80 @@ class Handler(SimpleHTTPRequestHandler):
                 failed.append({"key": k, "error": str(e)})
         return {"deleted": done, "failed": failed}
 
+    # ---------------------------------------------------------------- Stories (Listening to Market)
+    def _story_status(self, items):
+        """Where each story stands, from its episode and the Library: new / scripted / approved / audio / video / published."""
+        lib = {}
+        try:
+            for i in self._lib_list().get("items", []):
+                lib[i["key"]] = i
+        except Exception:
+            pass
+        for s in items:
+            eid = s.get("episode_id")
+            if not eid or s.get("status") == "dismissed":
+                continue
+            try:
+                ep = episode.load(eid)
+            except Exception:
+                continue
+            st = {"draft": "scripted", "approved": "approved", "audio": "audio", "discarded": "scripted"}.get(ep.get("status"), "scripted")
+            a = lib.get("a:" + eid) or {}
+            vids = [lib.get(k) or {} for k in a.get("links") or []]
+            if any(v.get("status") == "done" for v in vids):
+                st = "video"
+            if a.get("published"):
+                st = "published"
+            s["status"] = st
+            s["video_key"] = next((k for k in a.get("links") or []), None)
+        return items
+
+    def _story_get(self, rest):
+        try:
+            if rest == "list":
+                d = stories.listing()
+                d["stories"] = self._story_status(d["stories"])
+                d["has_key"] = bool(episode.load_keys().get("anthropic_api_key"))
+                d["auto"] = load_settings().get("story_auto") or "record"
+                return self._json(d)
+            if rest == "moves":
+                return self._json({"moves": stories.moves()})
+            s = stories.get(rest)
+            return self._json(self._story_status([s])[0]) if s else self._json({"error": "not found"}, 404)
+        except Exception as e:
+            return self._json({"error": f"{type(e).__name__}: {e}"}, 400)
+
+    def _story_post(self, rest, body):
+        try:
+            if rest == "chat":
+                return self._json(stories.ask(body.get("messages"), body.get("story_id"), body.get("topic"), body.get("web", True)))
+            if rest == "rerank":
+                return self._json({"run": stories.rerank({"asset_classes": body.get("asset_classes") or [], "types": body.get("types") or []})})
+            if rest == "idea":
+                return self._json({"run": stories.idea(body.get("text"), body.get("ref"))})
+            if rest == "preset":
+                return self._json({"presets": stories.save_preset(body.get("name"), body.get("asset_classes"), body.get("types"))})
+            if rest == "preset-delete":
+                return self._json({"presets": stories.delete_preset(body.get("name"))})
+            if rest == "auto":
+                s = load_settings()
+                s["story_auto"] = body.get("mode") if body.get("mode") in ("record", "all", "off") else "record"
+                save_settings(s)
+                return self._json({"auto": s["story_auto"]})
+            sid, _, act = rest.partition("/")
+            if act == "script":
+                return self._json({"episode": stories.script(sid, body.get("style"))})
+            if act == "status":
+                return self._json(stories.update(sid, status=body.get("status") if body.get("status") in ("new", "dismissed") else None))
+            if act == "pdf":
+                p = stories.pdf(sid, out_dir("cards"))
+                if not SERVER:
+                    reveal(p, inside=True)
+                return self._json({"path": str(p), "url": f"/api/files/cards/{urllib.parse.quote(p.name)}"})
+            return self._json({"error": "unknown"}, 404)
+        except Exception as e:
+            return self._json({"error": f"{type(e).__name__}: {e}"}, 400)
+
     def _ep_get(self, rest):
         try:
             if rest == "list":
@@ -1097,6 +1178,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(sc_view(load_settings()))
         if self.path.startswith("/api/ep/"):
             return self._ep_get(self.path.split("?")[0][len("/api/ep/"):])
+        if self.path.startswith("/api/story/"):
+            if EDITION == "customer":
+                return self._json({"error": "not in this edition"}, 404)
+            return self._story_get(self.path.split("?")[0][len("/api/story/"):])
         if self.path.split("?")[0] in ("/", "/index.html") and EDITION == "customer":
             b = (WEB / "index.html").read_text(encoding="utf-8").replace('<html lang="en">', '<html lang="en" data-edition="customer">', 1).replace("<title>Topic Log</title>", "<title>Topic Log Pro</title>", 1).replace('Topic Log</span>', 'Topic Log Pro</span>', 1).encode()
             self.send_response(200)
@@ -1139,6 +1224,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._sc_post(self.path[len("/api/sc/"):], body)
         if self.path.startswith("/api/ep/"):
             return self._ep_post(self.path[len("/api/ep/"):], body)
+        if self.path.startswith("/api/story/") or self.path == "/api/chat":
+            if EDITION == "customer":
+                return self._json({"error": "not in this edition"}, 404)
+            return self._story_post(self.path[len("/api/story/"):] if self.path.startswith("/api/story/") else "chat", body)
         if self.path == "/api/refresh":
             wake.set()
             return self._json({"ok": True})

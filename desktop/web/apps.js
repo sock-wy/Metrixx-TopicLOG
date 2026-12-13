@@ -21,19 +21,23 @@
     mp4: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="m16 10 5-3v10l-5-3"/></svg>',
     card: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 15v2M12 11v6M16 8v9"/></svg>',
     pub: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 15 2 2 4-4"/></svg>',
+    stories: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h6M7 16.5h9"/></svg>',
+    studio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><path d="M14.5 4.5l5 5L9 20H4v-5z"/></svg>',
     today: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
     audio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>',
     script: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h4"/></svg>',
     library: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v14h-4z"/><path d="m16.5 5.6 3.8-1 3.1 13.5-3.8 1z" transform="translate(-2 0)"/></svg>',
   };
   const NAV = [
-    ['today', 'Today', 'Every topic, step by step', 'The topics being worked on, by date. Each chip is a step: card, script, audio, video, Supercast. Click one to go there.'],
-    ['card', 'Topic card', 'Analysis of one topic', 'Any ranked topic as a one-page card or an Excel workbook. Moves in Changes open here with "View analysis".'],
-    ['episode', 'Script', 'Write and approve', 'A script from a topic, an HTML page or PDF, or your own. Approve it, then make the audio here or the video in Video.'],
-    ['audio', 'Audio', 'MP3 in Jim\'s voice', 'Every finished MP3: play, download, make the video, write the Supercast summary.'],
-    ['mp4', 'Video', 'Narrated MP4', 'An MP4 from an episode\'s audio (chart scenes) or from an HTML page or PDF (screenshots). Review first, then render.'],
+    ['stories', 'Stories', 'What to make', 'Claude reranks the whole pull into story cards; add your own ideas; the ticker ranking is kept on its own tab. Filter by asset class and story type.'],
+    ['studio', 'Studio', 'Script · MP3 · MP4 · PDF', 'One story at a time: the card, the script, the outputs, and Ask Claude (text only).'],
     ['pub', 'Supercast summary', 'Title and description', 'Title (≤ 25) and description (≤ 40) for any finished audio or video, or a recording made elsewhere.'],
     ['library', 'Library', 'Every MP3 and MP4', 'Everything made here: play, download, delete.'],
+    ['sep', 'Tools'],
+    ['card', 'Topic card', 'Analysis of one ticker', 'Any ranked topic as a one-page card or an Excel workbook.'],
+    ['episode', 'Script', 'Every script', 'All scripts: from a ticker, an HTML page or PDF, or your own. Approve, then make the audio here.'],
+    ['audio', 'Audio', 'Every MP3', 'Every finished MP3: play, download, make the video, write the Supercast summary.'],
+    ['mp4', 'Video', 'Every MP4', 'An MP4 from an episode\'s audio (chart scenes) or from an HTML page or PDF (screenshots). Review first, then render.'],
   ];
 
   // ---------------------------------------------------------------- Library tab + page
@@ -52,7 +56,7 @@
   // ---------------------------------------------------------------- the shell
   const navBox = h('nav', { class: 'apps-nav', 'aria-label': 'Listening to Market' },
     h('p', { class: 'apps-nav-label' }, 'Listening to Market'),
-    NAV.map(([id, label, sub]) => h('button', { type: 'button', class: 'apps-nav-item', 'data-id': id, onclick: () => { const t = document.getElementById('tab-' + id); if (t) t.click(); } },
+    NAV.map(([id, label, sub]) => id === 'sep' ? h('p', { class: 'apps-nav-label apps-nav-sep' }, label) : h('button', { type: 'button', class: 'apps-nav-item', 'data-id': id, onclick: () => { const t = document.getElementById('tab-' + id); if (t) t.click(); } },
       h('span', { class: 'apps-ico', html: ICON[id === 'episode' ? 'script' : id] }), h('span', { class: 'apps-nav-text' }, h('b', null, label), h('small', null, sub)),
       h('span', { class: 'apps-count', 'data-count': id }))));
   const headTitle = h('h2', { class: 'apps-title' });
@@ -60,11 +64,11 @@
   const main = h('div', { class: 'apps-main' }, h('header', { class: 'apps-head' }, headTitle, headSub));
   const shell = h('div', { class: 'apps-shell', hidden: true }, navBox, main);
   tabsNav.after(shell);
-  for (const id of ['today', 'card', 'episode', 'audio', 'mp4', 'pub']) { const p = document.getElementById(id); if (p) main.append(p); }
+  for (const id of ['stories', 'studio', 'card', 'episode', 'audio', 'mp4', 'pub']) { const p = document.getElementById(id); if (p) main.append(p); }
   main.append(libPage);
 
   function sync() {
-    const sel = NAV.find(([id]) => (document.getElementById('tab-' + id) || {}).getAttribute?.('aria-selected') === 'true');
+    const sel = NAV.filter(([id]) => id !== 'sep').find(([id]) => (document.getElementById('tab-' + id) || {}).getAttribute?.('aria-selected') === 'true');
     shell.hidden = !sel;
     root.classList.toggle('apps-mode', !!sel);
     navBox.querySelectorAll('.apps-nav-item').forEach((b) => b.setAttribute('aria-current', sel && b.dataset.id === sel[0] ? 'page' : 'false'));

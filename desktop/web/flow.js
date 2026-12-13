@@ -1,6 +1,5 @@
 // Listening to Market (was "Apps"): one topic is the thread through every step.
 //   Changes › Moves  – the 5–10 market moves of the latest pull, each with "View analysis" (Topic card) and "Generate script" (Script).
-//   Today            – every topic being worked on, grouped by date, with a chip per step: Card · Script · Audio · Video · Supercast.
 //   Audio            – every finished MP3, with "Make video" and "Supercast summary".
 // Moves are computed here from the pull's own data (/api/data/topic_log, /api/data/rank_changes); nothing new on the server.
 // Loaded before apps.js, which puts the Today and Audio pages into the Listening to Market shell.
@@ -59,7 +58,8 @@
   async function computeMoves() {
     const [rows, rc] = await Promise.all([getJSON('/api/data/topic_log'), getJSON('/api/data/rank_changes').catch(() => ({}))]);
     const list = Array.isArray(rows) ? rows : [];
-    const vp = (rc && rc.vs_prev_pull) || {};
+    const rc0 = Array.isArray(rc) ? (rc[0] || {}) : (rc || {});  // the dataset is a one-item list
+    const vp = rc0.vs_prev_pull || {};
     const entered = Object.fromEntries((vp.entered || []).map((e) => [e.topic, e]));
     const movers = Object.fromEntries((vp.movers || []).map((m) => [m.topic, m]));
     const runDay = localDay((list[0] || {}).run_ts || (list[0] || {}).price_ts) || today();
@@ -76,7 +76,7 @@
       if (att != null && att >= T.att) why.push('Attention');
       if (en || (rankChg != null && rankChg >= T.rank)) why.push('Rank');
       const pri = why.includes('Price') && why.includes('Attention') ? 'High' : why.length >= 2 ? 'Medium' : 'Watch';
-      return { topic: r.topic, name: r.name, rank: r.pick_rank, chg: num(r.chg_24h) ? r.chg_24h : null, z, vol, att, rankChg, entered: !!en, why, pri,
+      return { topic: r.topic, name: r.name, rank: r.pick_rank ?? r.rank, chg: num(r.chg_24h) ? r.chg_24h : null, z, vol, att, rankChg, entered: !!en, why, pri,
         event_id: `${runDay}_${r.topic}_${(why[0] || 'watch').toLowerCase()}` };
     });
     let picked = all.filter((m) => m.why.length).sort((a, b) => PRI[a.pri] - PRI[b.pri] || b.why.length - a.why.length || Math.abs(b.z || 0) - Math.abs(a.z || 0)).slice(0, T.max);
@@ -149,6 +149,8 @@
           h('td', { class: 'l' }, h('span', { class: 'pill ' + (m.pri === 'High' ? 'bad' : m.pri === 'Medium' ? 'warn' : 'muted') }, m.pri), ' ', m.why.join(' · ') || 'largest move'),
           h('td', { class: 'flow-act' },
             h('button', { type: 'button', class: 'btn', onclick: () => open.card(m.topic) }, 'View analysis'),
+            h('button', { type: 'button', class: 'btn', title: 'Turn this move into a story with Claude', onclick: () => window.TLStories && window.TLStories.idea(
+              `${m.topic}${m.name ? ' (' + m.name + ')' : ''}: ${pct(m.chg)}, ${fx(m.z, 1, 'σ')}, volume ${fx(m.vol, 1, '×')}, attention ${fx(m.att, 1, '×')} — `, { topic: m.topic, move: m }) }, '+ Idea'),
             h('button', { type: 'button', class: 'btn primary', onclick: () => open.script(m.topic, stepsFor(m.topic, items).script) }, 'Generate script')),
           h('td', null, chips(m.topic, stepsFor(m.topic, items))))))));
     } catch (e) { put(mvList, h('p', { class: 'tl-note' }, e.message)); }
@@ -156,9 +158,7 @@
   mv.onShow = drawMoves;
 
   // ------------------------------------------------------------------ Listening to Market › Today
-  const td = addPage('today', 'Today', 'apps', tabs.querySelector('.tl-tab[data-group="apps"]'));  // first app tab: the section opens on Today
-  const tdBox = h('div');
-  td.page.append(tdBox);
+  // (Today was folded into Stories, Dec 13: stories are grouped by date there.)
   const BUCKETS = ['Today', 'Yesterday', 'This week', 'Older'];
   function bucket(day) {
     if (!day) return 'Older';
@@ -166,31 +166,6 @@
     const n = Math.round((d0 - d) / 864e5);
     return n <= 0 ? 'Today' : n === 1 ? 'Yesterday' : n < 7 ? 'This week' : 'Older';
   }
-  async function drawToday() {
-    put(tdBox, h('p', { class: 'tl-note' }, 'Loading…'));
-    const [mvs, items] = await Promise.all([computeMoves().catch(() => ({ day: today(), moves: [] })), libItems()]);
-    const rows = new Map();  // date|topic -> row
-    for (const i of items) {
-      const t = i.topic || i.title, d = localDay(i.date || i.created);
-      const k = d + '|' + String(t).toUpperCase();
-      if (!rows.has(k)) rows.set(k, { day: d, topic: i.topic, title: i.title, move: null });
-    }
-    for (const m of mvs.moves) {
-      const k = mvs.day + '|' + m.topic.toUpperCase();
-      if (rows.has(k)) rows.get(k).move = m; else rows.set(k, { day: mvs.day, topic: m.topic, title: m.name || m.topic, move: m });
-    }
-    const groups = Object.fromEntries(BUCKETS.map((b) => [b, []]));
-    [...rows.values()].sort((a, b) => (b.day || '').localeCompare(a.day || '')).forEach((r) => groups[bucket(r.day)].push(r));
-    put(tdBox, BUCKETS.filter((b) => groups[b].length).map((b, gi) => h('details', { class: 'tl-card flow-day', open: gi === 0 || b === 'Today' || null },
-      h('summary', null, h('b', null, b), h('span', { class: 'tl-note' }, ` ${groups[b].length} topic${groups[b].length > 1 ? 's' : ''}`)),
-      h('div', { class: 'flow-rows' }, groups[b].map((r) => h('div', { class: 'flow-row' },
-        h('span', { class: 'flow-date' }, r.day || '–'),
-        h('span', { class: 'flow-main' }, h('b', null, r.topic || '–'), ' ', h('span', { class: 'tl-note' }, r.title && r.title !== r.topic ? r.title : ''),
-          r.move ? h('span', { class: 'pill ' + (r.move.pri === 'High' ? 'bad' : 'warn') }, `${r.move.pri} · ${r.move.why.join(' · ') || 'move'}`) : null),
-        r.topic ? chips(r.topic, stepsFor(r.topic, items)) : null))))));
-    if (!rows.size) put(tdBox, h('p', { class: 'tl-note' }, 'Nothing yet. Pick a move in Changes › Moves, or write a script.'));
-  }
-  td.onShow = drawToday;
 
   // ------------------------------------------------------------------ Listening to Market › Audio (finished MP3s)
   const au = addPage('audio', 'Audio', 'apps');
@@ -219,5 +194,5 @@
   au.onShow = drawAudio;
 
   window.TLFlow = { moves: computeMoves, renameTabs: rename };
-  for (const [hash, p] of [['#moves', mv], ['#today', td], ['#audio', au]]) if (location.hash === hash) setTimeout(() => p.tab.click(), 0);
+  for (const [hash, p] of [['#moves', mv], ['#audio', au]]) if (location.hash === hash) setTimeout(() => p.tab.click(), 0);
 })();
