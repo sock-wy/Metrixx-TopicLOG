@@ -29,11 +29,27 @@
   groups.append(h('button', { type: 'button', class: 'tl-group', 'data-group': 'support', 'aria-pressed': 'false' }, 'Support · History & Data'));
   groups.lastChild.addEventListener('click', () => { const t = tabs.querySelector('.tl-tab[data-group="support"]'); if (t) t.click(); });
 
+  // pages of our own (Data sources under Support, Rank changes under Market): a tab + a section, shown like the built-in pages
+  const own = [];
+  function addPage(id, label, group, after) {
+    const tab = h('button', { class: 'tl-tab', role: 'tab', id: 'tab-' + id, 'data-ep': id, 'data-group': group, 'aria-selected': 'false' }, label);
+    const page = h('section', { class: 'tl-page', id, role: 'tabpanel', 'aria-labelledby': 'tab-' + id, hidden: true });
+    (after || $('ranking')).after(page);
+    tabs.append(tab);
+    tab.addEventListener('click', () => {
+      root.querySelectorAll('.tl-page').forEach((p) => { p.hidden = p !== page; });
+      tabs.querySelectorAll('.tl-tab').forEach((x) => x.setAttribute('aria-selected', x === tab ? 'true' : 'false'));
+      try { history.replaceState(null, '', '#' + id); } catch (e) { /* ignore */ }
+    });
+    own.push([tab, page]);
+    if (location.hash === '#' + id) setTimeout(() => tab.click(), 0);
+    return page;
+  }
+  tabs.addEventListener('click', (e) => { const b = e.target.closest('.tl-tab'); if (!b) return; for (const [t, p] of own) if (t !== b) { p.hidden = true; t.setAttribute('aria-selected', 'false'); } });
+
   // Data sources: its own page under Support (the Universe chips stay with the algorithm: they decide which topics compete)
-  const srcTab = h('button', { class: 'tl-tab', role: 'tab', id: 'tab-sources', 'data-ep': 'sources', 'data-group': 'support', 'aria-selected': 'false' }, 'Data sources');
-  const srcPage = h('section', { class: 'tl-page', id: 'sources', role: 'tabpanel', 'aria-labelledby': 'tab-sources', hidden: true });
+  const srcPage = addPage('sources', 'Data sources', 'support');
   const srcCol = $('wb-sources');
-  $('ranking').after(srcPage);
   if (srcCol) {
     const uni = $('universe'), algo = $('wb-algo');
     if (uni && algo) algo.append(uni);
@@ -42,29 +58,26 @@
     srcPage.append(h('div', { class: 'tl-card' }, h('h3', null, 'Data sources'),
       h('p', { class: 'tl-note' }, 'Where each pull gets its data, the status of the last pull, and the switches that put a source in or out of the score.'), srcCol));
   }
-  srcTab.addEventListener('click', () => {
-    root.querySelectorAll('.tl-page').forEach((p) => { p.hidden = p !== srcPage; });
-    tabs.querySelectorAll('.tl-tab').forEach((b) => b.setAttribute('aria-selected', b === srcTab ? 'true' : 'false'));
-    try { history.replaceState(null, '', '#sources'); } catch (e) { /* ignore */ }
-  });
-  tabs.addEventListener('click', (e) => { const b = e.target.closest('.tl-tab'); if (b && b !== srcTab) { srcPage.hidden = true; srcTab.setAttribute('aria-selected', 'false'); } });
+  // Rank changes moves to Market (what changed this pull and why); the daily-pick history stays in Support as Ranking history
+  const rcPage = addPage('rankchg', 'Rank changes', 'market', $('ranks'));
+  for (const id of ['card-rk-head', 'card-rk-drivers', 'rk-angles']) { const e = $(id); if (e) rcPage.append(e); }
 
   // regroup and reorder the sub-tabs
   const ORDER = [
-    ['tab-brief', 'market', 'Briefing'], ['tab-moves', 'market', 'Market moves'], ['tab-symbols', 'market', 'Topics & events'],
-    ['tab-sources', 'support', 'Data sources'], ['tab-ranks', 'support', 'Rank changes'], ['tab-daily', 'support', 'Daily picks'],
-    ['tab-runs', 'support', 'Daily steps'], ['tab-market', 'support', 'Market data'], ['tab-raw', 'support', 'Raw data'],
+    ['tab-brief', 'market', 'Briefing'], ['tab-moves', 'market', 'Market moves'], ['tab-rankchg', 'market', 'Rank changes'], ['tab-symbols', 'market', 'Topics & events'],
+    ['tab-market', 'market', 'Market data'],
+    ['tab-sources', 'support', 'Data sources'], ['tab-ranks', 'support', 'Ranking history'], ['tab-daily', 'support', 'Daily picks'],
+    ['tab-runs', 'support', 'Daily steps'], ['tab-raw', 'support', 'Raw data'],
   ];
   const appsFirst = tabs.querySelector('.tl-tab[data-group="apps"]');
   for (const [id, g, label] of ORDER) {
-    const t = id === 'tab-sources' ? srcTab : $(id);
+    const t = $(id);
     if (!t) continue;
     t.dataset.group = g; t.textContent = label;
     if (g === 'market') tabs.insertBefore(t, appsFirst); else tabs.append(t);
   }
   // nudge the section bar so it re-reads the groups (it watches aria-selected)
   const cur = tabs.querySelector('.tl-tab[aria-selected="true"]'); if (cur) { cur.setAttribute('aria-selected', 'false'); cur.setAttribute('aria-selected', 'true'); }
-  if (location.hash === '#sources') setTimeout(() => srcTab.click(), 0);
 
   // ------------------------------------------------------------------ tiny hover cards (ⓘ)
   function tip(target, text) {
@@ -95,6 +108,15 @@
   tip(lab('g2_mode'), 'A topic must have Kalshi or Polymarket activity to be ranked. "Any" also accepts social or exchange activity; off ranks everything.');
   tip(lab('g3_zero'), 'Out if more than this share of the strikes nearest 50% had no trades.');
   tip(lab('g3_spread'), 'Out if the average bid-ask spread is wider than this.');
+  // the small grey explanations under each control go into its ⓘ card, so the panel reads clean
+  root.querySelectorAll('#wb-algo label > small, #wb-algo h4 > small').forEach((sm) => {
+    const host = sm.parentElement, extra = sm.textContent.trim();
+    if (!extra) return;
+    const card = host.querySelector(':scope > .lx-tip .lx-tip-card');
+    if (card) { card.append(h('span', { class: 'lx-tip-x' }, extra)); card.parentElement.setAttribute('aria-label', card.textContent); }
+    else tip(host, extra);
+    sm.classList.add('lx-hide');
+  });
   const formula = root.querySelector('#wb-algo .formula'); if (formula) formula.title = 'quality × cooldown × weighted average of percentile ranks';
 
   // ------------------------------------------------------------------ Workbench: Second screen + First screen
@@ -117,10 +139,11 @@
   const fsGrid = h('div', { class: 'lx-fs-grid' });
   const fsNote = h('span', { class: 'tl-note' });
   const fs1st = h('div', { class: 'lx-fs' }, h('div', { class: 'lx-head' }, h('h3', null, 'First screen'), fsNote), fsGrid);
+  // Output order: latest ranking first (First screen cards, then the full table), then Claude's Second screen, then one topic's breakdown
   const colhead = out.querySelector('.wb-colhead');
-  (colhead || out.firstChild).after(ss2nd, fs1st);
-  const tableCard = $('card-table');
-  if (tableCard) tableCard.before(h('h3', { class: 'lx-sub' }, 'Full ranking'));
+  const seq = [colhead, fs1st, $('pick'), h('h3', { class: 'lx-sub' }, 'Full ranking'), $('card-table'), ss2nd,
+    out.querySelector(':scope > .cx-row'), out.querySelector(':scope > .cx-box'), $('card-detail')].filter(Boolean);
+  for (const e of seq) out.append(e);
 
   const picked = () => ss.stories.filter((s) => ss.sel.has(s.id));
   function paintBar() {

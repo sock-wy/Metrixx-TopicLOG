@@ -83,3 +83,17 @@
 #dash-root .cp-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--color-fg-muted); }
 #dash-root .cp-notes li { list-style: disc; }
 #dash-root .cp-watch { flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--color-border-line); margin-top: 6px; }
+#dash-root .lx-hide { display: none !important; }
+#dash-root .lx-tip-x { display: block; margin-top: 5px; color: var(--color-fg-muted); font-size: 11px; }
+/* Briefing: tiles in one row, read + news side by side, sectors full width */
+#dash-root .lx-tiles { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
+#dash-root .lx-tile { padding: 9px 12px; }
+#dash-root .lx-tile b { font-size: 22px; }
+@media (min-width: 1250px) {
+  #dash-root #brief:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--cds-gap-md, 16px); align-items: start; }
+  #dash-root #brief > * { margin: 0; }
+  #dash-root #brief > .lx-tiles, #dash-root #brief > #card-sectors, #dash-root #brief > .tl-page-head, #dash-root #brief > h2, #dash-root #brief > p { grid-column: 1 / -1; }
+  #dash-root #brief > #card-brief-notes { grid-column: 1; grid-row: 2; }
+  #dash-root #brief > #card-news { grid-column: 2; grid-row: 2; }
+  #dash-root #brief > #card-sectors { grid-row: 3; }
+}

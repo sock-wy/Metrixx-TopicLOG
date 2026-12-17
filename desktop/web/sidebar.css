@@ -1,5 +1,5 @@
 /* Left navigation for the whole app (sidebar.js) */
-:root { --lx-side-w: 244px; --lx-bar-h: 60px; }
+:root { --lx-side-w: 256px; --lx-bar-h: 60px; }
 .lx-side { position: fixed; z-index: 15; left: 0; top: var(--lx-bar-h); bottom: 0; width: var(--lx-side-w); box-sizing: border-box; overflow-y: auto;
   display: flex; flex-direction: column; justify-content: space-between; gap: 18px; padding: 18px 12px 16px;
   background: var(--mx-cover, var(--color-panel)); border-right: 1px solid var(--mx-rule, var(--color-border-line)); font-size: 13px; scrollbar-width: thin; }
@@ -7,24 +7,38 @@ body.lx-side-on #dash-root { margin-left: var(--lx-side-w); }
 body.lx-side-on #dash-root .tl-groups, body.lx-side-on #dash-root .tl-tabs, body.lx-side-on #dash-root .apps-nav { display: none !important; }
 body.lx-side-on #dash-root .apps-shell { grid-template-columns: minmax(0, 1fr); margin-top: 6px; }
 body.lx-side-on #dash-root .tl-head { margin-bottom: 18px; }
-.lx-nav { display: flex; flex-direction: column; gap: 16px; }
+.lx-nav { display: flex; flex-direction: column; gap: 10px; }
 .lx-nav-sec { display: flex; flex-direction: column; gap: 1px; }
-.lx-nav-h { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; padding: 0 8px; font-family: var(--mx-mono, monospace); font-size: 10.5px;
-  letter-spacing: .12em; text-transform: uppercase; color: var(--mx-muted, var(--color-fg-muted)); }
-.lx-nav-sec.on > .lx-nav-h { color: var(--mx-ink, var(--color-fg)); }
-.lx-nav-ico svg { width: 15px; height: 15px; display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.lx-nav-sec.on .lx-nav-ico { color: var(--mx-plum-ink, var(--color-fg)); }
-.lx-nav-sep { margin: 8px 0 2px; padding: 0 8px 0 31px; font-size: 10.5px; color: var(--mx-muted, var(--color-fg-muted)); letter-spacing: .06em; }
+.lx-nav-h { display: flex; align-items: center; gap: 9px; width: 100%; margin: 0; padding: 7px 8px; border: 0; border-radius: 8px; background: none; cursor: pointer;
+  font: inherit; font-size: 12.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #ECE9F0; text-align: left; }
+.lx-nav-h:hover { background: rgba(255, 255, 255, .05); }
+.lx-nav-t { flex: 1; }
+.lx-nav-chev { font-size: 12px; color: #BDB9C4; transition: transform .15s; }
+.lx-nav-sec.shut .lx-nav-chev { transform: rotate(-90deg); }
+.lx-nav-sec.shut .lx-nav-list { display: none; }
+.lx-nav-list { display: flex; flex-direction: column; gap: 1px; padding-bottom: 4px; }
+.lx-nav-ico { color: #ECE9F0; }
+.lx-nav-ico svg { width: 17px; height: 17px; display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.lx-nav-sep { margin: 8px 0 2px; padding: 0 8px 0 34px; font-size: 12px; color: #BDB9C4; }
 .lx-nav-item { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left;
-  font: inherit; font-size: 13.5px; color: var(--mx-cover-muted, var(--color-fg-muted)); background: none; border: 0; border-radius: 8px;
-  padding: 7px 10px 7px 31px; cursor: pointer; }
-.lx-nav-item:hover { background: rgba(255, 255, 255, .05); color: var(--mx-ink, var(--color-fg)); }
-.lx-nav-item[aria-current="page"] { background: var(--mx-plum-soft, rgba(150, 81, 158, .2)); color: var(--mx-ink, var(--color-fg)); font-weight: 560; }
-.lx-nav-item[aria-current="page"]::before { content: ""; position: absolute; left: 14px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--mx-plum, currentColor); }
-.lx-nav-item:focus-visible { outline: 2px solid var(--mx-plum-ink, var(--color-fg)); outline-offset: -2px; }
-.lx-nav-n { font-family: var(--mx-mono, monospace); font-size: 11px; color: var(--mx-muted, var(--color-fg-muted)); }
+  font: inherit; font-size: 15px; color: #F3F0F5; background: none; border: 0; border-radius: 8px; padding: 8px 10px 8px 34px; cursor: pointer; }
+.lx-nav-item:hover { background: rgba(255, 255, 255, .06); }
+.lx-nav-item[aria-current="page"] { background: var(--mx-plum-soft, rgba(150, 81, 158, .22)); font-weight: 600; }
+.lx-nav-item[aria-current="page"]::before { content: ""; position: absolute; left: 16px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--mx-plum, currentColor); }
+.lx-nav-h:focus-visible, .lx-nav-item:focus-visible, .lx-side-toggle:focus-visible { outline: 2px solid var(--mx-plum-ink, var(--color-fg)); outline-offset: -2px; }
+.lx-nav-n { font-family: var(--mx-mono, monospace); font-size: 12px; color: #BDB9C4; }
+.lx-side-toggle { display: block; margin: 0 0 8px auto; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--mx-rule, var(--color-border-line)); background: none; color: #ECE9F0; cursor: pointer; font-size: 15px; line-height: 1; }
+.lx-side-toggle:hover { border-color: var(--mx-plum-ink, var(--color-fg)); }
+/* collapsed to an icon rail */
+.lx-side { transition: width .15s; }
+.lx-side.mini { width: 60px; padding-inline: 8px; }
+body.lx-side-on.lx-mini #dash-root { margin-left: 60px; }
+.lx-side.mini .lx-nav-t, .lx-side.mini .lx-nav-chev, .lx-side.mini .lx-nav-list, .lx-side.mini .lx-nav-foot > :not(.lx-nav-h) { display: none !important; }
+.lx-side.mini .lx-side-toggle { margin: 0 auto 8px; }
+.lx-side.mini .lx-nav-h { justify-content: center; padding: 10px 0; }
+.lx-side.mini .lx-nav-sec.on .lx-nav-h { background: var(--mx-plum-soft, rgba(150, 81, 158, .22)); }
 .lx-nav-foot { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--mx-rule, var(--color-border-line)); }
-.lx-nav-foot > button { font: inherit; font-size: 13px; text-align: left; color: var(--mx-cover-ink, var(--color-fg)); background: transparent;
+.lx-nav-foot > button { font: inherit; font-size: 14px; text-align: left; color: var(--mx-cover-ink, var(--color-fg)); background: transparent;
   border: 1px solid var(--mx-rule, var(--color-border-line)); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
 .lx-nav-foot > button:hover { border-color: var(--mx-plum-ink, var(--color-fg)); }
 .lx-nav-foot #ab-key { font-size: 12px; color: #E0A54A; padding: 0 2px; }

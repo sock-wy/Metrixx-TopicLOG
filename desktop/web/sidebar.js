@@ -26,31 +26,52 @@
   const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
   const NAV = [
     ['workbench', 'Workbench', [['tab-ranking', 'Algorithm & output']]],
-    ['market', 'Market', [['tab-brief', 'Briefing'], ['tab-moves', 'Market moves'], ['tab-symbols', 'Topics & events']]],
-    ['apps', 'Listening to Market', [['tab-stories', 'Stories', 'stories'], ['tab-studio', 'Studio'], ['tab-pub', 'Supercast summary'], ['tab-library', 'Library', 'library'],
+    ['market', 'Market', [['tab-brief', 'Briefing'], ['tab-moves', 'Market moves'], ['tab-rankchg', 'Rank changes'], ['tab-symbols', 'Topics & events'], ['tab-market', 'Market data']]],
+    ['apps', 'Listening to Market', [['tab-stories', 'Stories'], ['tab-studio', 'Studio'], ['tab-pub', 'Supercast summary'], ['tab-library', 'Library', 'library'],
       ['sep', 'Tools'], ['tab-card', 'Topic card'], ['tab-episode', 'Script', 'episode'], ['tab-audio', 'Audio', 'audio'], ['tab-mp4', 'Video', 'mp4']]],
-    ['support', 'Support · History & Data', [['tab-sources', 'Data sources'], ['tab-ranks', 'Rank changes'], ['tab-daily', 'Daily picks'], ['tab-runs', 'Daily steps'], ['tab-market', 'Market data'], ['tab-raw', 'Raw data']]],
+    ['support', 'Support · History & Data', [['tab-sources', 'Data sources'], ['tab-ranks', 'Ranking history'], ['tab-daily', 'Daily picks'], ['tab-runs', 'Daily steps'], ['tab-raw', 'Raw data']]],
   ];
+  // open / closed state of each section and of the whole sidebar, remembered in this browser
+  const KEY = 'tl.nav';
+  let st = {}; try { st = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { st = {}; }
+  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } };
   const items = [];
-  const nav = h('nav', { class: 'lx-nav', 'aria-label': 'Topic Log' }, NAV.map(([g, label, kids]) => h('div', { class: 'lx-nav-sec', 'data-g': g },
-    h('p', { class: 'lx-nav-h' }, h('span', { class: 'lx-nav-ico', html: svg(g) }), label),
-    kids.map(([id, l, count]) => {
-      if (id === 'sep') return h('p', { class: 'lx-nav-sep' }, l);
-      if (!$(id)) return null;
-      const b = h('button', { type: 'button', class: 'lx-nav-item', 'data-tab': id, onclick: () => { const t = $(id); if (t) { t.click(); window.scrollTo({ top: 0 }); } } },
-        h('span', null, l), count ? h('span', { class: 'lx-nav-n', 'data-count': count }) : null);
-      items.push(b); return b;
-    }))));
+  const go = (id) => { const t = $(id); if (t) { t.click(); window.scrollTo({ top: 0 }); } };
+  const nav = h('nav', { class: 'lx-nav', 'aria-label': 'Topic Log' }, NAV.map(([g, label, kids]) => {
+    const list = h('div', { class: 'lx-nav-list', id: 'lx-sec-' + g });
+    for (const [id, l, count] of kids) {
+      if (id === 'sep') { list.append(h('p', { class: 'lx-nav-sep' }, l)); continue; }
+      if (!$(id)) continue;
+      const b = h('button', { type: 'button', class: 'lx-nav-item', 'data-tab': id, onclick: () => go(id) }, h('span', null, l), count ? h('span', { class: 'lx-nav-n', 'data-count': count }) : null);
+      items.push(b); list.append(b);
+    }
+    const sec = h('div', { class: 'lx-nav-sec' + (st['c_' + g] ? ' shut' : ''), 'data-g': g });
+    const head = h('button', { type: 'button', class: 'lx-nav-h', 'aria-expanded': st['c_' + g] ? 'false' : 'true', 'aria-controls': list.id, title: 'Show or hide ' + label,
+      onclick: () => {
+        if (side.classList.contains('mini')) { setMini(false); sec.classList.remove('shut'); st['c_' + g] = false; head.setAttribute('aria-expanded', 'true'); keep(); return; }
+        const shut = sec.classList.toggle('shut'); st['c_' + g] = shut; head.setAttribute('aria-expanded', shut ? 'false' : 'true'); keep();
+      } },
+      h('span', { class: 'lx-nav-ico', html: svg(g) }), h('span', { class: 'lx-nav-t' }, label), h('span', { class: 'lx-nav-chev', 'aria-hidden': 'true' }, '▾'));
+    sec.append(head, list);
+    return sec;
+  }));
+  const toggle = h('button', { type: 'button', class: 'lx-side-toggle', 'aria-label': 'Collapse the menu', title: 'Collapse / expand the menu', onclick: () => setMini(!side.classList.contains('mini')) }, '«');
 
   // keys and machine actions at the foot
-  const foot = h('div', { class: 'lx-nav-foot' }, h('p', { class: 'lx-nav-h' }, h('span', { class: 'lx-nav-ico', html: svg('keys') }), 'Keys & app'));
+  const foot = h('div', { class: 'lx-nav-foot' }, h('p', { class: 'lx-nav-h' }, h('span', { class: 'lx-nav-ico', html: svg('keys') }), h('span', { class: 'lx-nav-t' }, 'Keys & app')));
   const move = (id, label) => { const e = $(id); if (!e) return; if (label) e.textContent = label; foot.append(e); };
   move('ab-keybtn', 'Data keys'); move('ab-key'); move('ab-keyform');
   move('ab-epkeys', 'Episode keys'); move('ab-keysform');
   move('ab-folder', 'Data folder'); move('ab-quit');
-  const side = h('aside', { class: 'lx-side' }, nav, foot);
+  const side = h('aside', { class: 'lx-side' }, h('div', null, toggle, nav), foot);
   document.body.append(side);
   document.body.classList.add('lx-side-on');
+  function setMini(on) {
+    side.classList.toggle('mini', on); document.body.classList.toggle('lx-mini', on);
+    toggle.textContent = on ? '»' : '«'; toggle.setAttribute('aria-label', on ? 'Expand the menu' : 'Collapse the menu');
+    st.mini = on; keep();
+  }
+  if (st.mini) setMini(true);
 
   // keep the sidebar under the (sticky) app bar
   const bar = document.querySelector('.app-bar');
@@ -62,7 +83,11 @@
     const sel = tabs.querySelector('.tl-tab[aria-selected="true"]');
     const id = sel ? sel.id : 'tab-ranking';
     items.forEach((b) => b.setAttribute('aria-current', b.dataset.tab === id ? 'page' : 'false'));
-    nav.querySelectorAll('.lx-nav-sec').forEach((s) => s.classList.toggle('on', !!s.querySelector('[aria-current="page"]')));
+    nav.querySelectorAll('.lx-nav-sec').forEach((s) => {
+      const on = !!s.querySelector('[aria-current="page"]');
+      s.classList.toggle('on', on);
+      if (on && s.classList.contains('shut')) { s.classList.remove('shut'); s.querySelector('.lx-nav-h').setAttribute('aria-expanded', 'true'); }
+    });
   }
   new MutationObserver(sync).observe(tabs, { subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
   sync();
