@@ -8,7 +8,7 @@ import re
 from .util import StepError, http
 
 PROMPT = pathlib.Path(__file__).with_name("plan_prompt.md")
-TYPES = {"title", "cards", "bars", "range", "price", "list", "quote", "signoff"}
+TYPES = {"title", "cards", "bars", "range", "price", "compare", "probability", "yieldcurve", "list", "quote", "signoff"}
 
 
 def run(script: str, keys: dict, digest: dict | None = None, note: str = "", previous: dict | None = None) -> dict:

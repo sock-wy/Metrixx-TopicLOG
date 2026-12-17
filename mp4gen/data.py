@@ -94,9 +94,189 @@ def _digits(s):
     return {re.sub(r"[^\d.]", "", m).strip(".") for m in NUM.findall(str(s).replace("−", "-")) if re.sub(r"[^\d]", "", m)}
 
 
+# ---------------------------------------------------------------- indicators (computed here; the chart only draws them)
+def _sma(xs, n):
+    out, run = [], 0.0
+    for i, x in enumerate(xs):
+        run += x
+        if i >= n:
+            run -= xs[i - n]
+        out.append(run / n if i >= n - 1 else None)
+    return out
+
+
+def _ema(xs, n):
+    k, out, e = 2 / (n + 1), [], None
+    for x in xs:
+        e = x if e is None else x * k + e * (1 - k)
+        out.append(e)
+    return out
+
+
+def indicators(cs, names):
+    """MA20/50/200, Bollinger (20, 2σ), RSI 14 (Wilder), MACD 12/26/9. Returns {name: [[ms, value], ...]}."""
+    closes, ts, out = [c["close"] for c in cs], [c["timestamp"] for c in cs], {}
+    pack = lambda vals: [[t, round(v, 4)] for t, v in zip(ts, vals) if v is not None]  # noqa: E731
+    for nm in names or []:
+        nm = str(nm).lower().replace(" ", "")
+        if nm in ("ma20", "ma50", "ma200"):
+            out[nm] = pack(_sma(closes, int(nm[2:])))
+        elif nm in ("bollinger", "bb"):
+            m = _sma(closes, 20)
+            sd = [statistics.pstdev(closes[i - 19:i + 1]) if i >= 19 else None for i in range(len(closes))]
+            out["bb_upper"] = pack([a + 2 * b if a is not None and b is not None else None for a, b in zip(m, sd)])
+            out["bb_lower"] = pack([a - 2 * b if a is not None and b is not None else None for a, b in zip(m, sd)])
+        elif nm in ("rsi", "rsi14"):
+            g = l = 0.0
+            r = [None]
+            for i in range(1, len(closes)):
+                d = closes[i] - closes[i - 1]
+                up, dn = max(d, 0), max(-d, 0)
+                if i <= 14:
+                    g += up / 14
+                    l += dn / 14
+                    r.append(None if i < 14 else (100 - 100 / (1 + g / l) if l else 100.0))
+                else:
+                    g, l = (g * 13 + up) / 14, (l * 13 + dn) / 14
+                    r.append(100 - 100 / (1 + g / l) if l else 100.0)
+            out["rsi14"] = pack(r)
+        elif nm == "macd":
+            m = [a - b for a, b in zip(_ema(closes, 12), _ema(closes, 26))]
+            sig = _ema(m, 9)
+            out["macd"] = pack([None] * 25 + m[25:])
+            out["macd_signal"] = pack([None] * 33 + sig[33:])
+            out["macd_hist"] = pack([None] * 33 + [a - b for a, b in zip(m[33:], sig[33:])])
+    return out
+
+
+# ---------------------------------------------------------------- prediction markets (Kalshi, public API)
+KALSHI = "https://api.elections.kalshi.com/trade-api/v2"
+
+
+def _num(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _kget(url, tries=4):
+    import time
+    for i in range(tries):
+        try:
+            return http("GET", url)
+        except Exception as e:
+            if "429" not in str(e) or i == tries - 1:
+                raise
+            time.sleep(1.5 * (i + 1))
+
+
+def kalshi_history(ticker, markets=None, days=90, top=3):
+    """Daily YES probability for a Kalshi event (or one market), its most traded markets unless `markets` names them."""
+    try:
+        ev = _kget(f"{KALSHI}/events/{urllib.parse.quote(ticker)}?with_nested_markets=true")
+    except Exception:
+        m = _kget(f"{KALSHI}/markets/{urllib.parse.quote(ticker)}")["market"]
+        ev = _kget(f"{KALSHI}/events/{urllib.parse.quote(m['event_ticker'])}?with_nested_markets=true")
+        markets = markets or [ticker]
+    e = ev.get("event") or {}
+    ms = e.get("markets") or ev.get("markets") or []
+    if markets:
+        ms = [m for m in ms if m["ticker"] in markets]
+    else:
+        vol = lambda m: _num(m.get("volume_fp")) or _num(m.get("volume")) or 0  # noqa: E731
+        ms = sorted([m for m in ms if vol(m) > 0] or ms, key=lambda m: -vol(m))[:top]
+    end = int(dt.datetime.now(dt.timezone.utc).timestamp())
+    series = []
+    for m in ms:
+        __import__("time").sleep(0.4)
+        try:
+            cs = _kget(f"{KALSHI}/series/{e['series_ticker']}/markets/{m['ticker']}/candlesticks"
+                         f"?start_ts={end - int(days) * 86400}&end_ts={end}&period_interval=1440").get("candlesticks") or []
+        except Exception:
+            continue  # one market without history does not stop the chart
+        pts = []
+        for c in cs:
+            v = _num((c.get("price") or {}).get("close_dollars"))
+            if v is None:
+                b, a = _num((c.get("yes_bid") or {}).get("close_dollars")), _num((c.get("yes_ask") or {}).get("close_dollars"))
+                v = (a + b) / 2 if a is not None and b is not None and b > 0 else None
+            if v is not None:
+                pts.append([int(c["end_period_ts"]) * 1000, round(v * 100, 1)])
+        if pts:
+            series.append({"market": m["ticker"], "label": m.get("yes_sub_title") or m.get("subtitle") or m["ticker"], "points": pts})
+    if not series:
+        raise ValueError(f"no price history for {ticker}")
+    return {"title": e.get("title"), "event": e.get("event_ticker"), "series": series}
+
+
+# ---------------------------------------------------------------- US Treasury yield curve (public CSV)
+TENORS = {"1 Mo": 1, "1.5 Month": 1.5, "2 Mo": 2, "3 Mo": 3, "4 Mo": 4, "6 Mo": 6, "1 Yr": 12, "2 Yr": 24, "3 Yr": 36,
+          "5 Yr": 60, "7 Yr": 84, "10 Yr": 120, "20 Yr": 240, "30 Yr": 360}
+
+
+def _treasury_year(y):
+    import csv
+    import io
+    url = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
+           f"{y}/all?type=daily_treasury_yield_curve&field_tdr_date_value={y}&page&_format=csv")
+    txt = http("GET", url, raw=True)
+    rows = {}
+    for r in csv.DictReader(io.StringIO(txt if isinstance(txt, str) else txt.decode())):
+        d = dt.datetime.strptime(r["Date"], "%m/%d/%Y").date()
+        rows[d] = [[TENORS[k], float(v)] for k, v in r.items() if k in TENORS and v not in ("", None)]
+    return rows
+
+
+def yield_curve(on=None, compare=("1m", "1y")):
+    on = dt.date.fromisoformat(on) if on else dt.date.today()
+    rows = {}
+    for y in (on.year, on.year - 1):
+        try:
+            rows.update(_treasury_year(y))
+        except Exception:
+            pass
+    days = sorted(d for d in rows if d <= on)
+    if not days:
+        raise ValueError("no Treasury yield data")
+    pick = lambda target: max((d for d in days if d <= target), default=None)  # noqa: E731
+    want = [("latest", days[-1])] + [(c, pick(days[-1] - dt.timedelta(days={"1w": 7, "1m": 30, "3m": 91, "6m": 182, "1y": 365}[c])))
+                                     for c in compare if c in ("1w", "1m", "3m", "6m", "1y")]
+    return {"curves": [{"key": k, "date": d.isoformat(), "points": rows[d]} for k, d in want if d],
+            "source": "U.S. Treasury daily par yield curve"}
+
+
 def run(plan: dict, script: str, keys: dict, digest: dict | None = None) -> tuple[dict, list]:
     data, checks = {"prices": {}}, []
     for s in plan["scenes"]:
+        if s["type"] == "compare":  # several instruments, rebased to 0% at the start of the window
+            for t in (s.get("tickers") or [])[:5]:
+                if t in data["prices"]:
+                    continue
+                ev = s.get("event_date") or plan.get("date") or dt.date.today().isoformat()
+                try:
+                    cs, src = candles(t, (dt.date.fromisoformat(ev) - dt.timedelta(days=int(s.get("days") or 60) * 1.6 + 20)).isoformat(), keys)
+                    f, cs = facts(cs, ev)
+                    data["prices"][t] = {"candles": cs, "facts": f}
+                    s.setdefault("source", f"{src} daily closes")
+                except Exception as e:
+                    checks.append({"level": "error", "scene": s.get("kicker") or "compare", "msg": f"No prices for {t}: {e}"})
+            continue
+        if s["type"] == "probability":
+            try:
+                h = kalshi_history(s.get("market") or s.get("event") or "", s.get("markets"), int(s.get("days") or 90))
+                data.setdefault("prob", {})[s.get("market") or s.get("event")] = h
+                s.setdefault("source", "Kalshi, daily YES price")
+            except Exception as e:
+                checks.append({"level": "error", "scene": s.get("kicker") or "probability", "msg": f"No Kalshi history for {s.get('market') or s.get('event')}: {e}"})
+            continue
+        if s["type"] == "yieldcurve":
+            try:
+                data["curve"] = yield_curve(s.get("date") or plan.get("date"), tuple(s.get("compare") or ("1m", "1y")))
+                s.setdefault("source", data["curve"]["source"])
+            except Exception as e:
+                checks.append({"level": "error", "scene": s.get("kicker") or "yield curve", "msg": f"No Treasury yields: {e}"})
+            continue
         if s["type"] != "price" or not s.get("ticker"):
             continue
         ev = s.get("event_date") or plan.get("date") or dt.date.today().isoformat()
@@ -108,7 +288,7 @@ def run(plan: dict, script: str, keys: dict, digest: dict | None = None) -> tupl
             continue
         f, cs = facts(cs, ev)
         f["source"] = src
-        data["prices"][s["ticker"]] = {"candles": cs, "facts": f}
+        data["prices"][s["ticker"]] = {"candles": cs, "facts": f, "ind": indicators(cs, s.get("indicators"))}
         s.setdefault("source", f"{src} daily prices, to {f['date']}")
         said = {abs(float(x)) for x in _digits(script) if x.replace(".", "").isdigit() and "." in x}
         if "move_pct" in f and not any(abs(abs(f["move_pct"]) - v) < 0.06 for v in said):

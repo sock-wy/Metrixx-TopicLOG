@@ -9,13 +9,14 @@
 </head>
 <body><div class="frame" id="frame"></div><div class="src" id="src"></div>
 <script>
-// One MYCAST scene, drawn from PLAN.scenes[n] (n = ?n= in the URL). Types: title, cards, bars, range, price, list, quote, signoff.
+// One MYCAST scene, drawn from PLAN.scenes[n] (n = ?n= in the URL). Types: title, cards, bars, range, price, compare, probability, yieldcurve, list, quote, signoff.
 const n = +(new URLSearchParams(location.search).get('n') || 0);
 const S = PLAN.scenes[n], F = document.getElementById('frame');
 const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const emph = (s) => esc(s).replace(/\*(.+?)\*/g, '<em>$1</em>');   // *text* = amber
 const head = () => `<div class="kicker">${esc(S.kicker || '')}</div><div class="rule"></div>${S.title ? `<h1>${emph(S.title)}</h1>` : ''}`;
 const APEX = { background: 'transparent', foreColor: '#9AA0AA', fontFamily: 'system-ui, sans-serif', toolbar: { show: false }, animations: { enabled: false } };
+const SERIES_COLORS = ['#E8B84B', '#8AB4F8', '#34D399', '#F05252', '#C084FC'];  // lines in compare / probability / yield curve
 const TONE = { up: '#34D399', down: '#F05252', amber: '#E8B84B', blue: '#8AB4F8', neutral: '#4B5160' };
 const fmt = (v, p) => (p.prefix || '') + (typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: p.decimals ?? 2, minimumFractionDigits: p.decimals ?? 0 }) : v) + (p.suffix || '');
 document.getElementById('src').textContent = (S.source ? 'Source: ' + S.source + ' · ' : '') + 'Not investment advice';
@@ -58,11 +59,14 @@ if (S.type === 'title') {
 } else if (S.type === 'price') {
   F.innerHTML = head() + `<div class="body"><div id="chart" style="position:absolute; inset:0"></div><div class="tag"><b id="tm"></b><span id="ts"></span></div></div>`;
   const P = (DATA.prices || {})[S.ticker] || { candles: [], facts: {} };
-  if (DATA.chart_engine === 'lwc' && window.LightweightCharts) lwcPrice(P); else dxPrice(P);
+  if (window.LightweightCharts && (DATA.chart_engine === 'lwc' || S.style || (S.indicators && S.indicators.length))) lwcPrice(P); else dxPrice(P);
   const f = P.facts || {};
   document.getElementById('tm').textContent = f.move_pct != null ? `${f.move_pct > 0 ? '+' : ''}${f.move_pct}%` : '';
   document.getElementById('tm').style.color = (f.move_pct || 0) < 0 ? '#F05252' : '#34D399';
   document.getElementById('ts').textContent = S.tag || (f.date ? `${f.date} · close $${f.close} · volume ${f.volume_vs_20d}× normal` : '');
+} else if (S.type === 'compare' || S.type === 'probability' || S.type === 'yieldcurve') {
+  F.innerHTML = head() + `<div class="body"><div id="chart" style="position:absolute; inset:0"></div></div>`;
+  ({ compare: lwcCompare, probability: lwcProbability, yieldcurve: lwcYieldCurve })[S.type]();
 } else if (S.type === 'list') {
   F.innerHTML = head() + `<div class="body list">` + (S.items || []).map((it) => `<div class="row"><div class="k">${esc(it.k)}</div><div class="t">${esc(it.t)}</div></div>`).join('') + '</div>';
 } else if (S.type === 'quote') {
@@ -80,29 +84,132 @@ function dxPrice(P) {
   if (P.candles.length) chart.data.setTimestampRange(P.candles[Math.max(0, P.candles.length - (S.days || 130))].timestamp, P.candles[P.candles.length - 1].timestamp + 3 * 864e5, true);
 }
 // TradingView Lightweight Charts: candles, volume pane, ±1σ / ±2σ bands around the previous close, a marker on the event day.
-function lwcPrice(P) {
-  const L = LightweightCharts, f = P.facts || {}, el = document.getElementById('chart');
-  const chart = L.createChart(el, { width: el.clientWidth, height: el.clientHeight,
+// ---------------------------------------------------------------- TradingView Lightweight Charts
+function lwcChart(el, extra) {
+  const L = LightweightCharts;
+  return L.createChart(el, Object.assign({ width: el.clientWidth, height: el.clientHeight,
     layout: { background: { type: 'solid', color: '#14161D' }, textColor: '#9AA0AA', fontSize: 20, fontFamily: 'system-ui, sans-serif', attributionLogo: true,
               panes: { separatorColor: '#2A2E3A' } },
     grid: { vertLines: { color: '#1F222C' }, horzLines: { color: '#2A2E3A' } },
     rightPriceScale: { borderColor: '#2A2E3A' }, timeScale: { borderColor: '#2A2E3A', rightOffset: 3 },
-    crosshair: { mode: L.CrosshairMode.Hidden }, handleScroll: false, handleScale: false });
-  const t = (c) => Math.floor(c.timestamp / 1000);
-  const candles = chart.addSeries(L.CandlestickSeries, { upColor: '#34D399', downColor: '#F05252', wickUpColor: '#34D399', wickDownColor: '#F05252',
-    borderVisible: false, priceLineVisible: false, lastValueVisible: true });
-  candles.setData(P.candles.map((c) => ({ time: t(c), open: c.open, high: c.hi, low: c.lo, close: c.close })));
-  const vol = chart.addSeries(L.HistogramSeries, { priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false }, 1);
+    crosshair: { mode: L.CrosshairMode.Hidden }, handleScroll: false, handleScale: false }, extra || {}));
+}
+function sec(ms) { return Math.floor(ms / 1000); }
+function legend(items, where) {  // [{label, value, color}] top-left like the price tag, or 'br' bottom-right
+  const el = document.createElement('div');
+  el.className = 'legend' + (where ? ' ' + where : '');
+  el.innerHTML = items.map((x) => `<div><i style="background:${x.color}"></i>${esc(x.label)}${x.value != null ? `<b style="color:${x.color}">${esc(x.value)}</b>` : ''}</div>`).join('');
+  document.querySelector('.body').append(el);
+}
+
+// price: candles (default) or line / area / baseline; volume pane; ±σ bands; event marker; indicators (computed in data.py)
+function lwcPrice(P) {
+  const L = LightweightCharts, f = P.facts || {}, el = document.getElementById('chart'), ind = P.ind || {};
+  const chart = lwcChart(el);
+  const t = (c) => sec(c.timestamp);
+  const style = S.style || 'candles';
+  const lastC = (P.candles[P.candles.length - 1] || {}).close || 0;
+  const pf = { type: 'price', precision: lastC >= 1000 ? 0 : 2, minMove: lastC >= 1000 ? 1 : 0.01 };
+  let main;
+  if (style === 'line' || style === 'area' || style === 'baseline') {
+    const base = f.prev_close || (P.candles[Math.max(0, P.candles.length - (S.days || 130))] || {}).close;
+    main = style === 'line' ? chart.addSeries(L.LineSeries, { color: '#E8B84B', lineWidth: 4, priceLineVisible: false, priceFormat: pf })
+      : style === 'area' ? chart.addSeries(L.AreaSeries, { lineColor: '#E8B84B', topColor: 'rgba(232,184,75,.35)', bottomColor: 'rgba(232,184,75,0)', lineWidth: 4, priceLineVisible: false, priceFormat: pf })
+      : chart.addSeries(L.BaselineSeries, { baseValue: { type: 'price', price: base }, topLineColor: '#34D399', topFillColor1: 'rgba(52,211,153,.30)', topFillColor2: 'rgba(52,211,153,.04)',
+          bottomLineColor: '#F05252', bottomFillColor1: 'rgba(240,82,82,.04)', bottomFillColor2: 'rgba(240,82,82,.30)', lineWidth: 4, priceLineVisible: false, priceFormat: pf });
+    main.setData(P.candles.map((c) => ({ time: t(c), value: c.close })));
+  } else {
+    main = chart.addSeries(L.CandlestickSeries, { upColor: '#34D399', downColor: '#F05252', wickUpColor: '#34D399', wickDownColor: '#F05252',
+      borderVisible: false, priceLineVisible: false, lastValueVisible: true, priceFormat: pf });
+    main.setData(P.candles.map((c) => ({ time: t(c), open: c.open, high: c.hi, low: c.lo, close: c.close })));
+  }
+  const line = (key, color, pane, width, dash) => { if (!ind[key] || !ind[key].length) return null;
+    const sr = chart.addSeries(L.LineSeries, { color, lineWidth: width || 2, lineStyle: dash ? L.LineStyle.Dashed : L.LineStyle.Solid, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, pane || 0);
+    sr.setData(ind[key].map(([ms, v]) => ({ time: sec(ms), value: v }))); return sr; };
+  const keys = [];
+  if (line('ma20', '#8AB4F8')) keys.push({ label: 'MA 20', color: '#8AB4F8' });
+  if (line('ma50', '#C084FC')) keys.push({ label: 'MA 50', color: '#C084FC' });
+  if (line('ma200', '#F2F2F0')) keys.push({ label: 'MA 200', color: '#F2F2F0' });
+  if (line('bb_upper', '#4B5160', 0, 2, true)) { line('bb_lower', '#4B5160', 0, 2, true); keys.push({ label: 'Bollinger 20, 2σ', color: '#6B7280' }); }
+  let pane = 1;
+  const vol = chart.addSeries(L.HistogramSeries, { priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false }, pane);
   vol.setData(P.candles.map((c) => ({ time: t(c), value: c.volume, color: c.close >= c.open ? 'rgba(52,211,153,.45)' : 'rgba(240,82,82,.45)' })));
-  chart.panes()[1]?.setHeight(170);
-  if (f.prev_close && f.sd_pct) [1, 2].forEach((k) => [1, -1].forEach((s) => candles.createPriceLine({
+  const heights = [[pane, ind.rsi14 || ind.macd ? 90 : 150]];
+  if (ind.rsi14) { pane += 1; const r = line('rsi14', '#E8B84B', pane, 3);
+    [70, 30].forEach((lv) => r.createPriceLine({ price: lv, color: '#4B5160', lineWidth: 1, lineStyle: L.LineStyle.Dashed, axisLabelVisible: true, title: lv === 70 ? 'RSI 70' : 'RSI 30' }));
+    heights.push([pane, 150]); keys.push({ label: 'RSI 14', color: '#E8B84B' }); }
+  if (ind.macd) { pane += 1;
+    const hist = chart.addSeries(L.HistogramSeries, { priceLineVisible: false, lastValueVisible: false }, pane);
+    hist.setData((ind.macd_hist || []).map(([ms, v]) => ({ time: sec(ms), value: v, color: v >= 0 ? 'rgba(52,211,153,.55)' : 'rgba(240,82,82,.55)' })));
+    line('macd', '#8AB4F8', pane, 2); line('macd_signal', '#E8B84B', pane, 2);
+    heights.push([pane, 150]); keys.push({ label: 'MACD 12/26/9', color: '#8AB4F8' }); }
+  heights.forEach(([i, hgt]) => chart.panes()[i]?.setHeight(hgt));
+  if (f.prev_close && f.sd_pct && S.bands !== false) [1, 2].forEach((k) => [1, -1].forEach((s) => main.createPriceLine({
     price: f.prev_close * (1 + s * k * f.sd_pct / 100), color: k === 2 ? '#E8B84B' : '#4B5160', lineWidth: 2, lineStyle: L.LineStyle.Dashed,
     axisLabelVisible: true, title: `${s > 0 ? '+' : '−'}${k}σ` })));
   const ev = P.candles.find((c) => new Date(c.timestamp).toISOString().slice(0, 10) === f.date);
-  if (ev && L.createSeriesMarkers) L.createSeriesMarkers(candles, [{ time: t(ev), position: (f.move_pct || 0) < 0 ? 'belowBar' : 'aboveBar',
+  if (ev && L.createSeriesMarkers) L.createSeriesMarkers(main, [{ time: t(ev), position: (f.move_pct || 0) < 0 ? 'belowBar' : 'aboveBar',
     color: '#E8B84B', shape: (f.move_pct || 0) < 0 ? 'arrowUp' : 'arrowDown', text: f.sigma != null ? f.sigma + 'σ' : '' }]);
   const n = P.candles.length;
   if (n) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - (S.days || 130)), to: n + 2 });
+  if (keys.length) { const lg = document.createElement('div'); lg.className = 'legend right'; lg.innerHTML = keys.map((x) => `<div><i style="background:${x.color}"></i>${esc(x.label)}</div>`).join(''); document.querySelector('.body').append(lg); }
+}
+
+// compare: 2-5 instruments rebased to 0% on the first day shown
+function lwcCompare() {
+  const L = LightweightCharts, el = document.getElementById('chart'), chart = lwcChart(el, { rightPriceScale: { borderColor: '#2A2E3A', scaleMargins: { top: 0.12, bottom: 0.08 } } });
+  const days = S.days || 60, items = [];
+  (S.tickers || []).slice(0, 5).forEach((tk, i) => {
+    const P = (DATA.prices || {})[tk]; if (!P || !P.candles.length) return;
+    const cs = P.candles.slice(-days), base = cs[0].close, color = SERIES_COLORS[i % SERIES_COLORS.length];
+    const sr = chart.addSeries(L.LineSeries, { color, lineWidth: 4, priceLineVisible: false, lastValueVisible: true, title: tk,
+      priceFormat: { type: 'custom', formatter: (v) => (v > 0 ? '+' : '') + v.toFixed(1) + '%' } });
+    sr.setData(cs.map((c) => ({ time: sec(c.timestamp), value: (c.close / base - 1) * 100 })));
+    if (i === 0) sr.createPriceLine({ price: 0, color: '#4B5160', lineWidth: 1, lineStyle: L.LineStyle.Dashed, axisLabelVisible: false });
+    const last = (cs[cs.length - 1].close / base - 1) * 100;
+    items.push({ label: tk, value: (last > 0 ? '+' : '') + last.toFixed(1) + '%', color });
+  });
+  chart.timeScale().fitContent();
+  legend(items);
+}
+
+// probability: Kalshi YES price (0-100%) per market, daily
+function lwcProbability() {
+  const L = LightweightCharts, el = document.getElementById('chart');
+  const H = (DATA.prob || {})[S.market || S.event] || { series: [] };
+  const chart = lwcChart(el, { rightPriceScale: { borderColor: '#2A2E3A', scaleMargins: { top: 0.1, bottom: 0.06 } } });
+  const items = [];
+  H.series.forEach((x, i) => {
+    const color = SERIES_COLORS[i % SERIES_COLORS.length];
+    const sr = chart.addSeries(L.LineSeries, { color, lineWidth: 4, priceLineVisible: false, lastValueVisible: true,
+      priceFormat: { type: 'custom', formatter: (v) => v.toFixed(0) + '%' }, autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) });
+    sr.setData(x.points.map(([ms, v]) => ({ time: sec(ms), value: v })));
+    items.push({ label: x.label, value: x.points[x.points.length - 1][1].toFixed(0) + '%', color });
+  });
+  chart.timeScale().fitContent();
+  legend(items);
+}
+
+// yieldcurve: Treasury par yields by maturity (months), latest vs 1 month / 1 year ago
+function lwcYieldCurve() {
+  const L = LightweightCharts, el = document.getElementById('chart'), C = DATA.curve || { curves: [] };
+  const chart = L.createYieldCurveChart(el, { width: el.clientWidth, height: el.clientHeight,
+    layout: { background: { type: 'solid', color: '#14161D' }, textColor: '#9AA0AA', fontSize: 20, fontFamily: 'system-ui, sans-serif', attributionLogo: true },
+    grid: { vertLines: { color: '#1F222C' }, horzLines: { color: '#2A2E3A' } }, rightPriceScale: { borderColor: '#2A2E3A' },
+    timeScale: { borderColor: '#2A2E3A' }, crosshair: { mode: L.CrosshairMode.Hidden }, handleScroll: false, handleScale: false,
+    yieldCurve: { baseResolution: 1, minimumTimeRange: 360, startTimeRange: 0 } });
+  const NAME = { latest: 'Latest', '1w': '1 week ago', '1m': '1 month ago', '3m': '3 months ago', '6m': '6 months ago', '1y': '1 year ago' };
+  const COL = { latest: '#E8B84B', '1w': '#8AB4F8', '1m': '#8AB4F8', '3m': '#C084FC', '6m': '#C084FC', '1y': '#4B5160' };
+  const items = [];
+  C.curves.forEach((c) => {
+    const sr = chart.addSeries(L.LineSeries, { color: COL[c.key] || '#9AA0AA', lineWidth: c.key === 'latest' ? 5 : 3, priceLineVisible: false, lastValueVisible: c.key === 'latest',
+      pointMarkersVisible: true, priceFormat: { type: 'custom', formatter: (v) => v.toFixed(2) + '%' } });
+    sr.setData(c.points.map(([m, v]) => ({ time: m, value: v })));
+    const ten = (k) => (c.points.find((p) => p[0] === k) || [])[1];
+    items.push({ label: `${NAME[c.key] || c.key} · ${c.date}`, value: ten(24) != null && ten(120) != null ? `2y ${ten(24).toFixed(2)}% · 10y ${ten(120).toFixed(2)}%` : null, color: COL[c.key] || '#9AA0AA' });
+  });
+  chart.timeScale().fitContent();
+  legend(items, 'br');
 }
 document.title = 'ready';
 </script></body></html>
