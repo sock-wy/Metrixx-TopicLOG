@@ -31,6 +31,7 @@ import datetime as dt
 import json
 import math
 import pathlib
+import re
 import statistics
 import time
 import urllib.parse
@@ -44,7 +45,7 @@ from . import archive, briefing, digest, sources
 from . import daily as daily_mod
 from . import rankhist
 from .registry import Registry, ensure
-from .symbols import CATEGORIES, EXTRA, TOPICS, map_series, topic_info
+from .symbols import _SUFFIXES as _TICKER_SUFFIXES, CATEGORIES, EXTRA, TOPICS, map_series, topic_info
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -147,11 +148,35 @@ def kalshi_pull():
     return series, events
 
 
+COMPANY_TAGS = {"Companies", "Company metrics", "KPIs", "KPI metrics", "Earnings & KPIs", "Earnings", "Company"}
+
+
+def company_ticker(series_ticker, s, reg):
+    """A Kalshi company series (KXGM "General Motors Quarterly KPI", KXGMDEL ...) whose code is a listed US stock:
+    map it to that stock, so the topic gets the stock's price and joins its other venues. Needs company evidence:
+    the company's name in the series title, plus company / KPI / earnings tags for short codes."""
+    code = series_ticker[2:] if series_ticker.startswith("KX") else series_ticker
+    title = (s.get("title") or "").lower()
+    tags = set(s.get("tags") or [])
+    for cand in [code] + [code[: -len(suf)] for suf in _TICKER_SUFFIXES + ("DEL", "EPS", "REV", "KPI") if code.endswith(suf) and len(code) > len(suf)]:
+        if cand not in reg.tickers or reg.tickers[cand] != cand:
+            continue
+        words = [w for w in re.split(r"[^a-z0-9&]+", (reg.names.get(cand) or "").lower()) if len(w) >= 3]
+        # the company's own name must be in the title (KXT "TELUS KPI" is not AT&T, KXLOB "Loblaws" is not Live Oak)
+        if words and re.search(r"\b" + re.escape(words[0]) + r"\b", title) and (tags & COMPANY_TAGS or len(code) >= 3):
+            return cand
+    return None
+
+
 def kalshi_topic(series_ticker, s, reg):
     """Topic for a Kalshi series: rules first, then free-text matching on its title, else its own ticker."""
     m = map_series(series_ticker, s.get("title", ""), s.get("tags"), s.get("category"))
     if m["mapped"]:
         return m["topic"], m["rule"]
+    t = company_ticker(series_ticker, s, reg)
+    if t:
+        ensure(t, "equity", reg.names.get(t))
+        return t, "company"
     t, how, cls = reg.match(s.get("title", ""))
     if t:
         ensure(t, cls, reg.names.get(t))
