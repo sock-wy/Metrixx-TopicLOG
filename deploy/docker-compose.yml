@@ -1,6 +1,8 @@
 # Topic Log on our own Azure VM, without Coolify.
 #   topiclog : the app (built from ../Dockerfile), data in the existing volume (no copy needed)
-#   caddy    : HTTPS + reverse proxy on ports 80/443, certificates from Let's Encrypt, kept in its own volume
+#   caddy    : HTTPS + reverse proxy on ports 80/443, certificates from Let's Encrypt, kept in its own volume.
+#              Also serves the Market Playbook: the existing mpb-playbook container (started by hand, not by this file)
+#              stays as it is on the "coolify" Docker network; Caddy joins that network to reach it on port 8790.
 # Run from this folder: docker compose up -d --build   (deploy.sh does that after a git pull)
 name: topiclog
 services:
@@ -29,8 +31,15 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    networks:
+      - default
+      - playbook
     depends_on:
       - topiclog
+networks:
+  playbook:
+    external: true
+    name: ${PLAYBOOK_NETWORK:-coolify}   # the network mpb-playbook is on; keep it when cleaning up Coolify
 volumes:
   data:
     external: true

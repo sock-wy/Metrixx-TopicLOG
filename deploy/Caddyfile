@@ -6,6 +6,14 @@
 		flush_interval -1
 	}
 }
+# Market Playbook (container mpb-playbook, source in ~/mpb-playbook, keys in /etc/mpb-playbook.env)
+{$PLAYBOOK_DOMAIN:playbook.52.159.72.223.sslip.io} {
+	encode gzip
+	reverse_proxy mpb-playbook:8790 {
+		flush_interval -1
+	}
+}
+
 # the old Coolify address keeps working for a while, so bookmarks and shared links don't break
 http://fqehb6gsbdocq42raa582rtq.52.159.72.223.sslip.io {
 	reverse_proxy topiclog:8765

@@ -6,6 +6,11 @@ After this: the VM runs Topic Log with Docker Compose + Caddy (HTTPS), deploys c
 
 Data does not move: the new container mounts the same Docker volume.
 
+What runs on the VM (checked Dec 17): the Topic Log container (Coolify-built), **mpb-playbook** (Market Playbook, started by hand with `docker run`,
+port 8790, on the `coolify` Docker network, keys in /etc/mpb-playbook.env, source in ~/mpb-playbook), and Coolify's own
+`coolify-proxy` (Traefik, ports 80/443/8080), `coolify-sentinel`, `coolify-proxy-error-pages`. Nothing on port 3000 (~/rocketchat-compose is not running).
+The Playbook container is **not** touched: Caddy takes over its address (playbook.52.159.72.223.sslip.io) by joining the `coolify` network.
+
 | Phase | What | Downtime | Time |
 |---|---|---|---|
 | 1 Prepare | backup, clone, `.env`, pre-build, GitHub secrets, open port 443 | none | ~1 h |
@@ -78,6 +83,7 @@ docker ps --format '{{.Names}}' | grep -i coolify && docker stop $(docker ps -q 
 
 2.4 **Check**: open https://topiclog.52.159.72.223.sslip.io (first load takes ~20 s while Caddy gets the certificate).
 Sign in, then look at: last pull time, Library (old MP3/MP4s), Support › Daily picks (history back to Oct). The old http://fqehb6…sslip.io address keeps working.
+Also open https://playbook.52.159.72.223.sslip.io and ask the Playbook one question.
 
 **Roll back** (if anything is wrong): `cd ~/topiclog/deploy && docker compose down && docker start coolify-proxy $OLD`, and `cp ~/.ssh/authorized_keys.bak ~/.ssh/authorized_keys` if woocargo must manage it again.
 
@@ -87,6 +93,7 @@ Sign in, then look at: last pull time, Library (old MP3/MP4s), Support › Daily
 
 ```bash
 docker rm coolify-proxy $OLD 2>/dev/null; docker ps -a --filter name=coolify -q | xargs -r docker rm
+# keep the Docker network named "coolify": mpb-playbook and Caddy use it
 sudo rm -rf /data/coolify          # Coolify's files on this VM (our data is a Docker volume, not in here)
 docker image prune -af
 sudo apt update && sudo apt upgrade -y && sudo reboot      # the 4 pending security updates; containers come back by themselves
