@@ -226,11 +226,12 @@
         ep.has_audio ? h('button', { class: 'btn primary', type: 'button', title: 'Chart scenes over this MP3 (opens Video)', onclick: async (e) => {
           e.target.disabled = true;
           try {
-            const r = await (await fetch('/api/mp4/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ episode: ep.id }) })).json();
+            const r = await (await fetch('/api/mp4/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ episode: ep.id, charts: window.TLChartPick ? window.TLChartPick.saved() : undefined }) })).json();
             if (r.error) throw new Error(r.error);
             document.getElementById('tab-mp4').click(); setTimeout(() => window.TLVideo && window.TLVideo.select('c:' + r.job), 80);
           } catch (err) { alert(err.message); e.target.disabled = false; }
         } }, 'Make video →') : null,
+        ep.has_audio && window.TLChartPick ? h('span', { class: 'cp-inline' }, 'Charts:', window.TLChartPick.make()) : null,
         h('span', { class: 'ep-msg' }, ep.has_audio ? `v${ep.audio.version} · ${(ep.audio.bytes / 1e6).toFixed(1)} MB${ep.audio.version !== ep.approved_version ? ' · made from an older version' : ''}`
           : !audioReady ? (dirty ? 'Save and approve your edits first.' : 'Approve the script first.') : '')));
     }

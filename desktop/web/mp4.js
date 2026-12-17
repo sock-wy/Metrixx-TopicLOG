@@ -1,3 +1,42 @@
+// Chart picker (shared): which TradingView chart types this video may use. The last choice is remembered as the default.
+// Viewing page (shared): open, copy the share link, download the page as HTML.
+window.TLWatch = {
+  row(key) {
+    const d = document.createElement('div'); d.className = 'mp4-row cp-watch';
+    const msg = document.createElement('span'); msg.className = 'tl-note';
+    const btn = (t, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = t; b.addEventListener('click', fn); return b; };
+    const link = async () => { const r = await (await fetch('/api/watch/link?key=' + encodeURIComponent(key), { cache: 'no-store' })).json(); if (r.error) throw new Error(r.error); return r.url; };
+    const b = document.createElement('b'); b.textContent = 'Viewing page';
+    d.append(b,
+      btn('Open page', 'btn primary', async () => { try { window.open(await link(), '_blank', 'noopener'); } catch (e) { msg.textContent = e.message; } }),
+      btn('Copy link', 'btn', async () => { try { const u = await link(); await navigator.clipboard.writeText(u); msg.textContent = 'Link copied. Anyone with it can watch; no password needed.'; } catch (e) { msg.textContent = e.message; } }),
+      Object.assign(document.createElement('a'), { className: 'btn', href: '/api/watch/html?key=' + encodeURIComponent(key), textContent: 'Download HTML' }), msg);
+    return d;
+  },
+};
+window.TLChartPick = (function () {
+  const KINDS = [['price', 'Price', 'One instrument: candles, line, area or baseline'], ['indicators', 'Indicators', 'MA, Bollinger, RSI or MACD on the price chart'],
+    ['compare', 'Compare', 'Several tickers, each from 0%'], ['probability', 'Kalshi probability', 'A prediction market\'s YES price over time'],
+    ['yieldcurve', 'Yield curve', 'U.S. Treasury yields by maturity']];
+  const KEY = 'tl.mp4charts';
+  const saved = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v)) return v; } catch (e) { /* none */ } return ['price']; };
+  const save = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* ignore */ } };
+  const label = (v) => v.length ? KINDS.filter(([k]) => v.includes(k)).map(([, l]) => l).join(' · ') : 'no data charts';
+  function make() {
+    const box = document.createElement('div'); box.className = 'cp-box'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Charts in this video');
+    const cur = saved();
+    for (const [k, l, t] of KINDS) {
+      const lab = document.createElement('label'); lab.className = 'cp-chip'; lab.title = t;
+      const c = document.createElement('input'); c.type = 'checkbox'; c.value = k; c.checked = cur.includes(k);
+      c.addEventListener('change', () => { if (k === 'indicators' && c.checked) { const p = box.querySelector('input[value="price"]'); p.checked = true; } if (k === 'price' && !c.checked) box.querySelector('input[value="indicators"]').checked = false; save(value()); });
+      lab.append(c, ' ' + l); box.append(lab);
+    }
+    const value = () => [...box.querySelectorAll('input:checked')].map((c) => c.value);
+    box.value = value;
+    return box;
+  }
+  return { make, saved, label, KINDS };
+})();
 // Video (Apps): one New video form with two sources, one Videos list.
 // From an episode (its MP3 + approved script -> chart scenes) uses /api/mp4/ and Topic Log Data/episodes;
 // from an HTML page or PDF (upload -> review the script -> make the video) uses the MP4 Maker in maker.js (/api/mkr/) and Topic Log Data/videos.
@@ -52,13 +91,15 @@
   const minIn = h('input', { type: 'number', value: '3', min: '0.5', max: '10', step: '0.5', style: 'width:5rem', 'aria-label': 'Minutes' });
   const webIn = h('input', { type: 'checkbox', checked: true });
   const notesIn = h('input', { class: 'ep-input', placeholder: 'Angle (optional), e.g. "focus on AI stocks and the Fed"', 'aria-label': 'Angle for Claude' });
+  const chartPick = window.TLChartPick.make();
   const ownIn = h('textarea', { rows: '4', class: 'mkr-ta', placeholder: 'Optional: paste your own narration; Claude only splits it across the pages.' });
   const msg = h('span', { class: 'tl-note' });
   const keysLine = h('p', { class: 'tl-note' });
   const read = (f, how) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r[how](f); });
   const b64 = async (f) => ({ name: f.name, b64: String(await read(f, 'readAsDataURL')).split(',')[1] });
   const rows = {
-    episode: h('div', null, h('div', { class: 'mp4-row' }, h('b', null, 'Episode'), epSel)),
+    episode: h('div', null, h('div', { class: 'mp4-row' }, h('b', null, 'Episode'), epSel),
+      h('div', { class: 'mp4-row' }, h('b', null, 'Charts'), chartPick, h('span', { class: 'tl-note' }, 'Only the ticked chart types are used. If one can\'t be made (no data), the review says so.'))),
     page: h('div', null,
       h('div', { class: 'mp4-row' }, h('b', null, 'File'), h('label', { class: 'drop' }, pageIn)),
       h('div', { class: 'mp4-row' }, h('b', null, 'Length'), h('label', null, minIn, ' minutes'), h('label', null, webIn, ' Claude may search the web for today\'s context')),
@@ -88,7 +129,7 @@
       const src = srcSel.value;
       if (src === 'episode') {
         if (!epSel.value) throw new Error('No episode with audio yet.');
-        cur = 'c:' + (await api('start', { episode: epSel.value })).job;
+        cur = 'c:' + (await api('start', { episode: epSel.value, charts: chartPick.value() })).job;
       } else {
         const f = pageIn.files[0];
         if (!f) throw new Error('Choose an HTML page or a PDF.');
@@ -159,6 +200,8 @@
       kids.push(h('p', { class: 'mp4-err' }, j.error || 'Stopped.'),
         h('button', { class: 'btn', type: 'button', onclick: async () => { await api(j.steps && j.steps.upload ? 'render' : 'retry', { job: j.folder }); refresh(); } }, 'Retry'));
     }
+    if (Array.isArray(j.charts)) kids.push(h('p', { class: 'tl-note' }, 'Charts chosen: ' + window.TLChartPick.label(j.charts)));
+    if ((j.notices || []).length) kids.push(h('div', { class: 'mp4-checks cp-notes' }, h('b', null, 'Charts: what could not be made'), h('ul', null, j.notices.map((n) => h('li', null, n)))));
     if (j.status === 'review' || j.status === 'done' || (j.status === 'error' && j.scenes)) {
       if ((j.checks || []).length) kids.push(h('div', { class: 'mp4-checks' }, h('b', null, 'Check before rendering'), h('ul', null, j.checks.map((c) => h('li', { class: c.level }, c.msg)))));
       kids.push(h('div', { class: 'mp4-scenes' }, (j.scenes || []).map((s) => h('figure', null,
@@ -180,6 +223,7 @@
     }
     kids.push(h('div', { class: 'mp4-row' }, h('button', { class: 'btn local-only', type: 'button', onclick: () => api('open', { job: j.folder, what: 'folder' }) }, 'Open folder'),
       j.status === 'done' && j.video ? h('button', { class: 'btn', type: 'button', onclick: () => window.TLPub && window.TLPub.open('c:' + j.folder) }, 'Supercast title →') : null));
+    if (j.status === 'done' && j.video) kids.push(window.TLWatch.row('c:' + j.folder));
     put(detail, h('div', { class: 'tl-card' }, kids));
   }
   window.TLVideo = { select: (key) => { cur = key; refresh(); } };

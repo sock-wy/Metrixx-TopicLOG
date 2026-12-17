@@ -227,7 +227,7 @@
     put(stepsBox,
       step(1, 'Script', has.script, has.script ? null : h('button', { type: 'button', class: 'btn primary', onclick: writeScript }, 'Write script'), has.script ? (has.approved ? 'Approved' : 'Review and approve it below') : 'Claude drafts it from the card and the pull (with web search)'),
       step(2, 'MP3', has.audio, null, has.audio ? 'Ready' : has.approved ? 'Press Make audio in the script below' : 'After the script is approved'),
-      step(3, 'MP4', has.video, h('button', { type: 'button', class: 'btn' + (s.format === 'MP4' ? ' primary' : ''), disabled: !has.audio || null, onclick: makeVideo }, has.video ? 'Open video' : 'Make MP4'), 'Chart scenes over the MP3 (Video)'),
+      step(3, 'MP4', has.video, h('button', { type: 'button', class: 'btn' + (s.format === 'MP4' ? ' primary' : ''), disabled: !has.audio || null, onclick: makeVideo }, has.video ? 'Open video' : 'Make MP4'), has.video || !window.TLChartPick ? 'Chart scenes over the MP3 (Video)' : h('span', { class: 'cp-inline' }, 'Charts:', window.TLChartPick.make())),
       step(4, 'PDF', false, h('button', { type: 'button', class: 'btn' + (s.format === 'PDF' ? ' primary' : ''), onclick: makePdf }, 'PDF card'), 'One page: the card and its evidence'),
       step(5, 'Supercast', s.status === 'published', h('button', { type: 'button', class: 'btn', disabled: !has.audio || null, onclick: () => { const b = document.getElementById('tab-pub'); if (b) b.click(); } }, 'Supercast summary'), 'Title and description, then publish'));
   }
@@ -239,7 +239,7 @@
   async function makeVideo() {
     if (curStory.status === 'video' && curStory.video_key) { document.getElementById('tab-mp4').click(); setTimeout(() => window.TLVideo && window.TLVideo.select(curStory.video_key), 80); return; }
     outMsg.textContent = 'Starting the video…';
-    try { const r = await post('/api/mp4/start', { episode: curStory.episode_id }); outMsg.textContent = ''; document.getElementById('tab-mp4').click(); setTimeout(() => window.TLVideo && window.TLVideo.select('c:' + r.job), 80); }
+    try { const r = await post('/api/mp4/start', { episode: curStory.episode_id, charts: window.TLChartPick ? window.TLChartPick.saved() : undefined }); outMsg.textContent = ''; document.getElementById('tab-mp4').click(); setTimeout(() => window.TLVideo && window.TLVideo.select('c:' + r.job), 80); }
     catch (e) { outMsg.textContent = e.message; }
   }
   async function makePdf() {

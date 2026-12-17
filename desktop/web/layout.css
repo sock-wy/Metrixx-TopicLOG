@@ -75,3 +75,11 @@
 #dash-root .lx-wb .wb-step { display: none; }
 @media (min-width: 1100px) { #dash-root .wb.lx-wb { grid-template-columns: minmax(17rem, 23rem) minmax(0, 1fr); } }
 #dash-root .flow-table th, #dash-root .flow-table td { padding-inline: 8px; }
+/* chart picker (mp4.js TLChartPick) and viewing-page row (TLWatch) */
+#dash-root .cp-box { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+#dash-root .cp-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--color-border-line); border-radius: 999px; cursor: pointer; background: var(--color-bg); }
+#dash-root .cp-chip:has(input:checked) { border-color: var(--mx-plum, var(--color-fg)); background: color-mix(in srgb, var(--mx-plum, #888) 16%, transparent); }
+#dash-root .cp-chip input { accent-color: var(--mx-plum, auto); margin: 0; }
+#dash-root .cp-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--color-fg-muted); }
+#dash-root .cp-notes li { list-style: disc; }
+#dash-root .cp-watch { flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--color-border-line); margin-top: 6px; }

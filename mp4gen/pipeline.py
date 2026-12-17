@@ -47,13 +47,14 @@ def _step(job, name, status, msg=""):
         write_json(job / "job.json", s)
 
 
-def create(root: pathlib.Path, script_raw: str, audio: bytes, name: str = "") -> pathlib.Path:
+def create(root: pathlib.Path, script_raw: str, audio: bytes, name: str = "", charts=None) -> pathlib.Path:
     root.mkdir(parents=True, exist_ok=True)
     job = root / ("pending_" + dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
     job.mkdir()
     (job / "script.md").write_text(script_raw, encoding="utf-8")
     (job / "audio.mp3").write_bytes(audio)
-    write_json(job / "job.json", {"id": job.name, "created": now(), "status": "queued", "source": name, "steps": {}, "checks": []})
+    write_json(job / "job.json", {"id": job.name, "created": now(), "status": "queued", "source": name, "steps": {}, "checks": [],
+                                   "charts": [c for c in charts if c in planner.CHART_CHOICES] if charts is not None else None})
     return job
 
 
@@ -88,12 +89,14 @@ def prepare(job: pathlib.Path, keys: dict, digest: dict | None = None, note: str
         if (_state(job).get("steps", {}).get("align") or {}).get("status") != "done":
             _step(job, "align", "done", f"{a['matched']} of {a['total']} words matched · {a['duration']:.0f} s")
         _step(job, "plan", "running")
-        p = planner.run(script, keys, digest, note=note, previous=read_json(job / "plan.json") if note else None)
+        picked = _state(job).get("charts")
+        p = planner.run(script, keys, digest, note=note, previous=read_json(job / "plan.json") if note else None, charts=picked)
         write_json(job / "plan.json", p)
         _step(job, "plan", "done", f"{len(p['scenes'])} scenes")
         job = _rename(job, p)
         _step(job, "data", "running")
         d, checks = data.run(p, script, keys, digest)
+        notices = chart_notices(p, d, picked)
         write_json(job / "plan.json", p)  # data may add sources
         write_json(job / "data.json", d)
         write_json(job / "checks.json", checks)
@@ -102,12 +105,49 @@ def prepare(job: pathlib.Path, keys: dict, digest: dict | None = None, note: str
         outs = charts.render(job, p, d)
         times = timeline.scene_times(p, a["words"], a["duration"])
         _step(job, "charts", "done", f"{len(outs)} images")
-        _set(job, status="review", checks=checks, slug=p["slug"], title=p.get("title"),
+        _set(job, status="review", checks=checks, notices=notices, slug=p["slug"], title=p.get("title"),
              scenes=[{"n": i + 1, "type": s["type"], "kicker": s.get("kicker") or s.get("title") or s["type"], "anchor": s.get("anchor"),
                       "start": t[0], "end": t[1], "image": f"charts/scene_{i + 1:02d}.png"} for i, (s, t) in enumerate(zip(p["scenes"], times))])
     except Exception as e:
         _fail(job, e)
     return job
+
+
+def chart_notices(p: dict, d: dict, charts) -> list:
+    """Say what the producer asked for and did not get. Data-chart scenes with no data are dropped (a blank chart is worse than none)."""
+    notes = list(p.pop("notices", []))
+    keep = []
+    for s in p["scenes"]:
+        t, why = s["type"], None
+        if t == "price" and s.get("ticker") not in d["prices"]:
+            why = f"no price data for {s.get('ticker') or '?'}"
+        elif t == "compare":
+            have = [x for x in (s.get("tickers") or []) if x in d["prices"]]
+            miss = [x for x in (s.get("tickers") or []) if x not in d["prices"]]
+            if len(have) < 2:
+                why = "no price data for " + ", ".join(miss or ["the tickers"])
+            elif miss:
+                s["tickers"] = have
+                notes.append(f"Compare chart: left out {', '.join(miss)} (no price data).")
+        elif t == "probability" and not (d.get("prob") or {}).get(s.get("market") or s.get("event")):
+            why = f"no Kalshi history for {s.get('market') or s.get('event') or '?'}"
+        elif t == "yieldcurve" and not d.get("curve"):
+            why = "Treasury yields could not be fetched"
+        if why:
+            notes.append(f"{planner.CHART_CHOICES.get(t, t)} ({s.get('kicker') or s.get('title') or t}) can't be made: {why}. Scene left out.")
+            continue
+        keep.append(s)
+    p["scenes"] = keep
+    for k in p.pop("skipped", None) or []:
+        if isinstance(k, dict) and k.get("type") and (charts is None or k["type"] in charts):
+            notes.append(f"{planner.CHART_CHOICES.get(k['type'], k['type'])} not used: {k.get('why') or 'the script gives it nothing to show'}.")
+    if charts is not None:
+        used = {s["type"] for s in p["scenes"]} | ({"indicators"} if any(s.get("indicators") for s in p["scenes"]) else set())
+        said = " ".join(notes)
+        for c in charts:
+            if c not in used and planner.CHART_CHOICES[c] not in said:
+                notes.append(f"{planner.CHART_CHOICES[c]} not used in this plan.")
+    return notes
 
 
 def finish(job: pathlib.Path, keys: dict, progress=None) -> pathlib.Path | None:

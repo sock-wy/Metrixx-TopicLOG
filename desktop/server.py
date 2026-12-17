@@ -134,6 +134,7 @@ import topiccard  # noqa: E402  (Apps → Topic card: one topic as an HTML card 
 episode.init(SUP, DATA, APP, EXE_DIR)
 import stories  # noqa: E402  (Stories: Claude reranks the whole pull into story cards; ideas; text-only chat)
 stories.init(SUP, DATA, APP)
+import watch  # noqa: E402  (viewing page + share link for each finished MP4)
 
 
 def load_settings():
@@ -162,6 +163,8 @@ def save_settings(s):
     except OSError:
         pass
 
+
+watch.init(SETTINGS, {"c": lambda: out_dir("episodes"), "n": lambda: out_dir("videos")})
 
 state = {"running": False, "last_run": None, "last_ok": None, "error": None, "next_run": None, "summary": None}
 lock = threading.Lock()
@@ -584,6 +587,67 @@ class Handler(SimpleHTTPRequestHandler):
         return self._json({"error": "not found"}, 404)
 
     # ---------------------------------------------------------------- Generating MP4
+    def _base_url(self):
+        proto = (self.headers.get("X-Forwarded-Proto") or "http").split(",")[0].strip()
+        return f"{proto}://{self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or 'localhost'}"
+
+    def _watch_urls(self, kind, name):
+        tok = watch.token(kind, name)
+        q = urllib.parse.quote(name)
+        return f"{self._base_url()}/watch/{kind}/{q}?k={tok}", f"{self._base_url()}/watch/{kind}/{q}/video?k={tok}"
+
+    def _watch(self):
+        u = urllib.parse.urlsplit(self.path)
+        parts = [urllib.parse.unquote(x) for x in u.path.split("/")[2:]]
+        tok = (urllib.parse.parse_qs(u.query).get("k") or [""])[0]
+        try:
+            kind, name = parts[0], parts[1]
+            if not watch.ok(kind, name, tok):
+                raise ValueError("bad link")
+            i = watch.info(kind, name)
+        except (ValueError, IndexError):
+            b = b"<!DOCTYPE html><title>Not found</title><p style='font:16px system-ui;padding:40px'>This video link is not valid.</p>"
+            self.send_response(404)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
+        if len(parts) > 2 and parts[2] == "video":
+            return self._file(i["file"])
+        page_url, video_url = self._watch_urls(kind, name)
+        b = watch.page(i, f"/watch/{kind}/{urllib.parse.quote(name)}/video?k={tok}", page_url).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _watch_api(self, rest):
+        """/api/watch/link?key=c:<folder> -> share URL; /api/watch/html?key=... -> the page as a file (plays the shared MP4)."""
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        key = (q.get("key") or [""])[0]
+        kind, _, name = key.partition(":")
+        try:
+            i = watch.info(kind, name)
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
+        page_url, video_url = self._watch_urls(kind, i["name"])
+        if rest == "link":
+            return self._json({"url": page_url, "video": video_url})
+        if rest == "html":
+            b = watch.page(i, video_url, page_url).encode()
+            fn = re.sub(r"[^A-Za-z0-9_.-]+", "_", i["name"]) + ".html"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{fn}"')
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
+        return self._json({"error": "unknown"}, 404)
+
     def _mp4_keys(self):
         k = dict(episode.load_keys())
         s = load_settings()
@@ -668,7 +732,8 @@ class Handler(SimpleHTTPRequestHandler):
                     mp3 = base64.b64decode(str(body.get("audio_b64") or "").split(",")[-1] or b"")
                     if len(script.strip()) < 40 or len(mp3) < 1000:
                         raise ValueError("Choose the MP3 and the script (.md or .txt) first.")
-                job = mp4.create(out_dir("episodes"), script, mp3, name)
+                ch = body.get("charts")
+                job = mp4.create(out_dir("episodes"), script, mp3, name, charts=[str(c) for c in ch] if isinstance(ch, list) else None)
                 if body.get("episode"):
                     st = json.loads((job / "job.json").read_text(encoding="utf-8"))
                     st["from_episode"] = body["episode"]
@@ -1109,6 +1174,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/health":
             return self._json({"ok": True})
+        if self.path.startswith("/watch/"):  # share links: no password, the token is the key
+            return self._watch()
         if not self._authed():
             return
         if self.path.startswith("/api/data/"):
@@ -1161,6 +1228,8 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError as e:
                 return self._json({"error": str(e)}, 404)
             return self._json({"error": "unknown"}, 404)
+        if self.path.startswith("/api/watch/"):
+            return self._watch_api(self.path.split("?")[0][len("/api/watch/"):])
         if self.path.startswith("/api/mp4/"):
             return self._mp4_get(self.path.split("?")[0][len("/api/mp4/"):])
         if self.path.startswith("/api/mkr/"):

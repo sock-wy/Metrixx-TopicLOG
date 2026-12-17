@@ -66,6 +66,7 @@
       b.addEventListener('click', () => window.TLPub && window.TLPub.open('n:' + s.id));
       box.querySelector('.tl-card > .mp4-row:last-child').append(b);
     }
+    if (s.video && !working && window.TLWatch) box.querySelector('.tl-card').append(window.TLWatch.row('n:' + s.id));
     if (!editable) return;
     const segs = box.querySelector('#mkr-segs');
     const collect = () => ({ title: box.querySelector('#mkr-stitle').value, segments: [...segs.querySelectorAll('.mkr-seg')].map((d) => ({ shot: d.querySelector('select').value, text: d.querySelector('textarea').value })) });
