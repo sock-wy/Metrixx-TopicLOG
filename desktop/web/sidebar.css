@@ -1,0 +1,43 @@
+/* Left navigation for the whole app (sidebar.js) */
+:root { --lx-side-w: 244px; --lx-bar-h: 60px; }
+.lx-side { position: fixed; z-index: 15; left: 0; top: var(--lx-bar-h); bottom: 0; width: var(--lx-side-w); box-sizing: border-box; overflow-y: auto;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 18px; padding: 18px 12px 16px;
+  background: var(--mx-cover, var(--color-panel)); border-right: 1px solid var(--mx-rule, var(--color-border-line)); font-size: 13px; scrollbar-width: thin; }
+body.lx-side-on #dash-root { margin-left: var(--lx-side-w); }
+body.lx-side-on #dash-root .tl-groups, body.lx-side-on #dash-root .tl-tabs, body.lx-side-on #dash-root .apps-nav { display: none !important; }
+body.lx-side-on #dash-root .apps-shell { grid-template-columns: minmax(0, 1fr); margin-top: 6px; }
+body.lx-side-on #dash-root .tl-head { margin-bottom: 18px; }
+.lx-nav { display: flex; flex-direction: column; gap: 16px; }
+.lx-nav-sec { display: flex; flex-direction: column; gap: 1px; }
+.lx-nav-h { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; padding: 0 8px; font-family: var(--mx-mono, monospace); font-size: 10.5px;
+  letter-spacing: .12em; text-transform: uppercase; color: var(--mx-muted, var(--color-fg-muted)); }
+.lx-nav-sec.on > .lx-nav-h { color: var(--mx-ink, var(--color-fg)); }
+.lx-nav-ico svg { width: 15px; height: 15px; display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.lx-nav-sec.on .lx-nav-ico { color: var(--mx-plum-ink, var(--color-fg)); }
+.lx-nav-sep { margin: 8px 0 2px; padding: 0 8px 0 31px; font-size: 10.5px; color: var(--mx-muted, var(--color-fg-muted)); letter-spacing: .06em; }
+.lx-nav-item { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left;
+  font: inherit; font-size: 13.5px; color: var(--mx-cover-muted, var(--color-fg-muted)); background: none; border: 0; border-radius: 8px;
+  padding: 7px 10px 7px 31px; cursor: pointer; }
+.lx-nav-item:hover { background: rgba(255, 255, 255, .05); color: var(--mx-ink, var(--color-fg)); }
+.lx-nav-item[aria-current="page"] { background: var(--mx-plum-soft, rgba(150, 81, 158, .2)); color: var(--mx-ink, var(--color-fg)); font-weight: 560; }
+.lx-nav-item[aria-current="page"]::before { content: ""; position: absolute; left: 14px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--mx-plum, currentColor); }
+.lx-nav-item:focus-visible { outline: 2px solid var(--mx-plum-ink, var(--color-fg)); outline-offset: -2px; }
+.lx-nav-n { font-family: var(--mx-mono, monospace); font-size: 11px; color: var(--mx-muted, var(--color-fg-muted)); }
+.lx-nav-foot { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--mx-rule, var(--color-border-line)); }
+.lx-nav-foot > button { font: inherit; font-size: 13px; text-align: left; color: var(--mx-cover-ink, var(--color-fg)); background: transparent;
+  border: 1px solid var(--mx-rule, var(--color-border-line)); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.lx-nav-foot > button:hover { border-color: var(--mx-plum-ink, var(--color-fg)); }
+.lx-nav-foot #ab-key { font-size: 12px; color: #E0A54A; padding: 0 2px; }
+.lx-nav-foot #ab-key:empty { display: none; }
+.lx-nav-foot #ab-keyform:not([hidden]), .lx-nav-foot #ab-keysform:not([hidden]) { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; background: rgba(255, 255, 255, .03); }
+.lx-nav-foot input, .lx-nav-foot select { font: inherit; font-size: 12px; width: 100%; box-sizing: border-box; color: var(--mx-ink, var(--color-fg)); background: var(--mx-paper, var(--color-bg));
+  border: 1px solid var(--mx-rule, var(--color-border-line)); border-radius: 6px; padding: 5px 7px; }
+.lx-nav-foot .keyrow { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.lx-nav-foot .keyrow.off b { color: var(--mx-muted, var(--color-fg-muted)); }
+.lx-nav-foot #ab-keyform button, .lx-nav-foot #ab-keysform button { font: inherit; font-size: 12px; border-radius: 6px; padding: 5px 10px; cursor: pointer;
+  background: var(--mx-plum, var(--color-fg)); border: 0; color: #fff; }
+@media (max-width: 900px) {
+  .lx-side { position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--mx-rule, var(--color-border-line)); }
+  body.lx-side-on #dash-root { margin-left: 0; }
+  .lx-nav { flex-direction: row; flex-wrap: wrap; gap: 10px 18px; }
+}
