@@ -1,0 +1,12 @@
+# HTTPS for Topic Log. The domain comes from TOPICLOG_DOMAIN in deploy/.env
+# (default topiclog.52.159.72.223.sslip.io, which needs no DNS; set a real one such as topiclog.metrixx.ai once its A record points at the VM).
+{$TOPICLOG_DOMAIN} {
+	encode gzip
+	reverse_proxy topiclog:8765 {
+		flush_interval -1
+	}
+}
+# the old Coolify address keeps working for a while, so bookmarks and shared links don't break
+http://fqehb6gsbdocq42raa582rtq.52.159.72.223.sslip.io {
+	reverse_proxy topiclog:8765
+}

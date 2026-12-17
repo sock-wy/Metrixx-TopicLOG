@@ -1,0 +1,34 @@
+# Deploy Topic Log to our Azure VM (replaces the woocargo Coolify "Redeploy" button).
+# Triggers: a push to the "deploy" branch (git push origin feat/dashboard:deploy), or "Run workflow" on the Actions tab.
+# Needs three repository secrets: VM_HOST (52.159.72.223), VM_USER (the SSH user), VM_SSH_KEY (a private key whose public half is in that user's authorized_keys).
+# This repository is public, so the run log is public too: it prints only the commit and docker build output, never keys.
+name: Deploy to VM
+on:
+  push:
+    branches: [deploy]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Deploy even within 10 minutes of a scheduled pull (06:00 / 15:15 CT)"
+        type: boolean
+        default: false
+concurrency:
+  group: deploy-vm
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Deploy over SSH
+        env:
+          HOST: ${{ secrets.VM_HOST }}
+          USER: ${{ secrets.VM_USER }}
+          KEY: ${{ secrets.VM_SSH_KEY }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KEY" ]; then echo "VM_HOST / VM_SSH_KEY not set yet: nothing deployed."; exit 0; fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_vm && chmod 600 ~/.ssh/id_vm
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/id_vm -o BatchMode=yes "$USER@$HOST" "FORCE=$FORCE ~/topiclog/deploy/deploy.sh deploy"

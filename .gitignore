@@ -16,3 +16,6 @@ __pycache__/
 .vscode/
 .idea/
 desktop/dist/
+
+# VM deploy keys
+deploy/.env

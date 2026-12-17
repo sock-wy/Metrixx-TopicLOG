@@ -1,0 +1,39 @@
+# Topic Log on our own Azure VM, without Coolify.
+#   topiclog : the app (built from ../Dockerfile), data in the existing volume (no copy needed)
+#   caddy    : HTTPS + reverse proxy on ports 80/443, certificates from Let's Encrypt, kept in its own volume
+# Run from this folder: docker compose up -d --build   (deploy.sh does that after a git pull)
+name: topiclog
+services:
+  topiclog:
+    build: ..
+    image: topiclog:latest
+    restart: unless-stopped
+    env_file: .env                     # keys and TOPICLOG_PASSWORD; never committed (see .env.example)
+    environment:
+      TZ: America/Chicago
+    volumes:
+      - data:/data
+    expose:
+      - "8765"
+    stop_grace_period: 30s
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      TOPICLOG_DOMAIN: ${TOPICLOG_DOMAIN:-topiclog.52.159.72.223.sslip.io}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - topiclog
+volumes:
+  data:
+    external: true
+    name: ${TOPICLOG_VOLUME:-fqehb6gsbdocq42raa582rtq-topic-log-datatopiclog-data}   # the volume Coolify created; check with: docker volume ls
+  caddy_data:
+  caddy_config:
