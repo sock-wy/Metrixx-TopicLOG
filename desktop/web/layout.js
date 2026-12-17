@@ -141,7 +141,10 @@
   const fs1st = h('div', { class: 'lx-fs' }, h('div', { class: 'lx-head' }, h('h3', null, 'First screen'), fsNote), fsGrid);
   // Output order: latest ranking first (First screen cards, then the full table), then Claude's Second screen, then one topic's breakdown
   const colhead = out.querySelector('.wb-colhead');
-  const seq = [colhead, fs1st, $('pick'), h('h3', { class: 'lx-sub' }, 'Full ranking'), $('card-table'), ss2nd,
+  // First screen = the algorithm's ranking (pick tiles + full table); Second screen = Claude's picks, with the top-10 cards under them
+  const fsHead = h('div', { class: 'lx-head' }, h('h3', null, 'First screen'), fsNote);
+  fs1st.replaceChildren(h('div', { class: 'lx-head' }, h('h3', { class: 'lx-sub' }, 'Top 10 at a glance'), h('span', { class: 'tl-note' }, 'Where each came from and why it ranks')), fsGrid);
+  const seq = [colhead, fsHead, $('pick'), $('card-table'), ss2nd, fs1st,
     out.querySelector(':scope > .cx-row'), out.querySelector(':scope > .cx-box'), $('card-detail')].filter(Boolean);
   for (const e of seq) out.append(e);
 
