@@ -120,9 +120,26 @@
   const pct = (v) => v == null ? '–' : (v > 0 ? '+' : '') + (v * 100).toFixed(2) + '%';
 
   // ------------------------------------------------------------------ Changes › Moves
-  const mv = addPage('moves', 'Moves', 'changes', document.getElementById('tab-ranks'));
+  const mv = addPage('moves', 'Market moves', 'market', document.getElementById('tab-symbols'));
   const mvNote = h('p', { class: 'tl-note' });
   const mvList = h('div', { class: 'flow-list' });
+  const mvSel = new Set();
+  let mvRows = [], mvItems = [];
+  const mvCount = h('span', { class: 'tl-note' });
+  const mvBtns = {
+    card: h('button', { type: 'button', class: 'btn', title: 'Open the topic card of the first ticked move', onclick: () => { const m = mvPicked()[0]; if (m) open.card(m.topic); } }, 'View analysis'),
+    idea: h('button', { type: 'button', class: 'btn', title: 'Turn the ticked moves into one story with Claude', onclick: () => { const ms = mvPicked(); if (!ms.length || !window.TLStories) return;
+      window.TLStories.idea(ms.map((m) => `${m.topic}${m.name ? ' (' + m.name + ')' : ''}: ${pct(m.chg)}, ${fx(m.z, 1, 'σ')}, volume ${fx(m.vol, 1, '×')}, attention ${fx(m.att, 1, '×')}`).join('\n') + '\n— ', { topic: ms[0].topic, move: ms[0] }); } }, '+ Idea'),
+    script: h('button', { type: 'button', class: 'btn primary', title: 'Write the script for the first ticked move', onclick: () => { const m = mvPicked()[0]; if (m) open.script(m.topic, stepsFor(m.topic, mvItems).script); } }, 'Generate script'),
+  };
+  const mvBar = h('div', { class: 'lx-bar' }, mvCount, h('span', { class: 'lx-sp' }), mvBtns.card, mvBtns.idea, mvBtns.script);
+  const mvPicked = () => mvRows.filter((m) => mvSel.has(m.topic));
+  function mvPaint() {
+    const n = mvPicked().length;
+    mvCount.textContent = n ? `${n} selected` : 'Tick moves, then choose an action';
+    for (const b of Object.values(mvBtns)) b.disabled = !n || null;
+    mvBtns.card.disabled = mvBtns.script.disabled = n !== 1 || null;
+  }
   const tIn = (k, label, step) => h('label', { class: 'flow-t' }, label, ' ', h('input', { type: 'number', value: String(T[k]), step: String(step), min: '0', style: 'width:4.5rem',
     onchange: (e) => { T[k] = +e.target.value || TDEF[k]; try { localStorage.setItem(TKEY, JSON.stringify(T)); } catch (err) { /* ignore */ } drawMoves(); } }));
   mv.page.append(h('div', { class: 'tl-card' },
@@ -131,27 +148,27 @@
     h('details', { class: 'flow-rules' }, h('summary', null, 'Rules'),
       h('div', { class: 'ep-new' }, tIn('z', 'Price ≥ σ', 0.5), tIn('vol', 'Volume ≥ ×', 0.5), tIn('att', 'Attention ≥ ×', 0.5), tIn('rank', 'Rank up ≥', 1), tIn('min', 'Show at least', 1), tIn('max', 'at most', 1),
         h('button', { type: 'button', class: 'btn', onclick: () => { T = { ...TDEF }; try { localStorage.removeItem(TKEY); } catch (e) { /* ignore */ } mv.page.querySelectorAll('.flow-t input').forEach((i, n) => { i.value = String(T[['z', 'vol', 'att', 'rank', 'min', 'max'][n]]); }); drawMoves(); } }, 'Reset'))),
-    mvNote, mvList));
+    mvNote, mvBar, mvList));
   async function drawMoves() {
     put(mvList, h('p', { class: 'tl-note' }, 'Loading…'));
     try {
       const [{ day, moves }, items] = await Promise.all([computeMoves(), libItems()]);
+      mvRows = moves; mvItems = items;
+      for (const t of [...mvSel]) if (!moves.some((m) => m.topic === t)) mvSel.delete(t);
+      mvPaint();
       mvNote.textContent = moves.length ? `${moves.length} moves from the pull of ${day}.` : '';
       if (!moves.length) { put(mvList, h('p', { class: 'tl-note' }, 'No moves yet: pull first.')); return; }
       put(mvList, h('table', { class: 'tl-table flow-table' },
-        h('thead', null, h('tr', null, ['#', 'Topic', 'Move', 'σ', 'Volume', 'Attention', 'Rank', 'Why', '', 'Steps'].map((x, i) => h('th', { class: i === 1 || i === 7 ? 'l' : '' }, x)))),
-        h('tbody', null, moves.map((m) => h('tr', null,
+        h('thead', null, h('tr', null, ['', '#', 'Topic', 'Move', 'σ', 'Volume', 'Attention', 'Rank', 'Why', 'Steps'].map((x, i) => h('th', { class: i === 2 || i === 8 ? 'l' : '' }, x)))),
+        h('tbody', null, moves.map((m) => h('tr', { class: mvSel.has(m.topic) ? 'sel' : null },
+          h('td', null, h('input', { type: 'checkbox', class: 'lx-check', checked: mvSel.has(m.topic) || null, 'aria-label': 'Select ' + m.topic,
+            onchange: (e) => { e.target.checked ? mvSel.add(m.topic) : mvSel.delete(m.topic); e.target.closest('tr').classList.toggle('sel', e.target.checked); mvPaint(); } })),
           h('td', null, m.rank != null ? '#' + m.rank : '–'),
           h('td', { class: 'l' }, h('b', null, m.topic), m.name ? h('span', { class: 'tl-note' }, ' ' + m.name) : null),
           h('td', { class: m.chg == null ? '' : m.chg < 0 ? 'neg' : 'pos' }, pct(m.chg)),
           h('td', null, fx(m.z, 1, 'σ')), h('td', null, fx(m.vol, 1, '×')), h('td', null, fx(m.att, 1, '×')),
           h('td', null, m.entered ? 'new' : m.rankChg != null ? (m.rankChg > 0 ? '+' : '') + m.rankChg : '–'),
           h('td', { class: 'l' }, h('span', { class: 'pill ' + (m.pri === 'High' ? 'bad' : m.pri === 'Medium' ? 'warn' : 'muted') }, m.pri), ' ', m.why.join(' · ') || 'largest move'),
-          h('td', { class: 'flow-act' },
-            h('button', { type: 'button', class: 'btn', onclick: () => open.card(m.topic) }, 'View analysis'),
-            h('button', { type: 'button', class: 'btn', title: 'Turn this move into a story with Claude', onclick: () => window.TLStories && window.TLStories.idea(
-              `${m.topic}${m.name ? ' (' + m.name + ')' : ''}: ${pct(m.chg)}, ${fx(m.z, 1, 'σ')}, volume ${fx(m.vol, 1, '×')}, attention ${fx(m.att, 1, '×')} — `, { topic: m.topic, move: m }) }, '+ Idea'),
-            h('button', { type: 'button', class: 'btn primary', onclick: () => open.script(m.topic, stepsFor(m.topic, items).script) }, 'Generate script')),
           h('td', null, chips(m.topic, stepsFor(m.topic, items))))))));
     } catch (e) { put(mvList, h('p', { class: 'tl-note' }, e.message)); }
   }

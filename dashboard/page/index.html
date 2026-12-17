@@ -1024,6 +1024,7 @@ window.TL = (() => {
     for (const r of gated) { for (const [c] of COMP) r['p_' + c] = null; r.my_score = null; r.my_tier = null; r.my_rank = null; r.my_quality = null; }
     result = { live, gated, out: live.concat(gated) };
     drawOutput();
+    document.dispatchEvent(new CustomEvent('tl:ranked'));
   }
 
   // =================================================================== sources panel
@@ -1799,7 +1800,7 @@ window.TL = (() => {
   const first = location.hash.slice(1);
   const CUSTOMER = document.documentElement.dataset.edition === 'customer';
   if (PAGES.includes(first)) go(first, false);
-  return { drawAll };
+  return { drawAll, result: () => result, select, settings: () => S, COMP };
 })();
 dash.onData(() => window.TL.drawAll());
 </script>
