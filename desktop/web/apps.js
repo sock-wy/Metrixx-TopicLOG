@@ -29,7 +29,7 @@
     library: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v14h-4z"/><path d="m16.5 5.6 3.8-1 3.1 13.5-3.8 1z" transform="translate(-2 0)"/></svg>',
   };
   const NAV = [
-    ['stories', 'Stories', 'What to make', 'Claude reranks the whole pull into story cards; add your own ideas; the ticker ranking is kept on its own tab. Filter by asset class and story type.'],
+    ['stories', 'Stories', 'What to make', 'Claude reranks the whole pull into story cards; add your own ideas. Filter by asset class and story type; save a filter you use often as a preset.'],
     ['studio', 'Studio', 'Script · MP3 · MP4 · PDF', 'One story at a time: the card, the script, the outputs, and Ask Claude (text only).'],
     ['pub', 'Supercast summary', 'Title and description', 'Title (≤ 25) and description (≤ 40) for any finished audio or video, or a recording made elsewhere.'],
     ['library', 'Library', 'Every MP3 and MP4', 'Everything made here: play, download, delete.'],

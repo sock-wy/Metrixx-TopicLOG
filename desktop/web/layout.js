@@ -264,4 +264,63 @@
   }
   document.addEventListener('tl:ranked', drawTiles);
   drawFirst(); drawTiles();
+
+  // ------------------------------------------------------------------ Market: a small "Ask Claude" on every block (teaching questions)
+  const SUGGEST = {
+    _: ['What does this block tell me?', 'How do I read these numbers?', 'Quiz me on this block'],
+    "Today's read": ['Why are these the top picks today?', 'What links the top five?'],
+    'News on today': ['Which headline matters most for price, and why?', 'How does news sentiment work here?'],
+    'Sectors on Adanos': ['What is the buzz score?', 'Which sector change is unusual?'],
+    'Market moves': ['What is a sigma move?', 'Why does volume vs normal matter?', 'Walk me through the top row'],
+    'What changed': ['What does "today vs the day before" compare?', 'Why do ranks jump so much?'],
+    'Biggest rank moves': ['What drove the biggest climber?', 'Attention vs price vs money: what is the difference?'],
+    'Topics': ['What is a topic vs an event?', 'How does a topic get into the pull?'],
+    'Events': ['How do I read a prediction-market price as a probability?', 'What is open interest?'],
+    'Venue appendix': ['What is the difference between Kalshi and Polymarket?', 'What are perps?'],
+    'Kalshi series': ['What is a Kalshi series?', 'Why do some series stay unmapped?'],
+    'Biggest abnormal': ['How is the abnormal move measured?', 'Is a 3σ move rare?'],
+    'Prices': ['What do the 24h and 5-day columns tell me together?', 'Where do these prices come from?'],
+  };
+  const PAGE = { brief: 'Briefing', moves: 'Market moves', rankchg: 'Rank changes', symbols: 'Topics & events', market: 'Market data' };
+  function askBox(card, page) {
+    if (card.querySelector(':scope > .lx-ask-btn')) return;
+    const title = ((card.querySelector('h3') || {}).textContent || PAGE[page]).trim();
+    const sug = (Object.entries(SUGGEST).find(([k]) => k !== '_' && title.startsWith(k)) || [0, []])[1].concat(SUGGEST._).slice(0, 4);
+    const log = h('div', { class: 'lx-ask-log', 'aria-live': 'polite' });
+    const ta = h('textarea', { class: 'lx-ask-in', rows: '2', placeholder: 'Ask about this block…', 'aria-label': 'Question about ' + title });
+    const msgs = [];
+    const send = async (q) => {
+      q = (q || ta.value).trim(); if (!q) return;
+      ta.value = ''; msgs.push({ role: 'user', content: q });
+      log.append(h('p', { class: 'lx-ask-q' }, q));
+      const wait = h('p', { class: 'lx-ask-a tl-note' }, 'Claude is thinking…'); log.append(wait);
+      go.disabled = true;
+      try {
+        let text = card.innerText.replace(/^\s*Ask Claude\s*/, ''); const pt = panel.innerText; if (pt) text = text.replace(pt, ''); text = text.slice(0, 12000);
+        const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: msgs, web: false, section: { page: PAGE[page], block: title, text } }) });
+        const j = await r.json(); if (j.error) throw new Error(j.error);
+        msgs.push({ role: 'assistant', content: j.text }); wait.className = 'lx-ask-a'; wait.textContent = j.text;
+      } catch (e) { msgs.pop(); wait.textContent = e.message; }
+      go.disabled = false; log.scrollTop = 1e9;
+    };
+    const go = h('button', { type: 'button', class: 'btn primary', onclick: () => send() }, 'Ask');
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); });
+    const panel = h('div', { class: 'lx-ask', hidden: true },
+      h('div', { class: 'lx-ask-head' }, h('b', null, 'Ask Claude about ' + title), h('span', { class: 'tl-note' }, 'Learn what this block means. Text answers only.')),
+      h('div', { class: 'lx-ask-sug' }, sug.map((q) => h('button', { type: 'button', class: 'lx-ask-chip', onclick: () => send(q) }, q))),
+      log, h('div', { class: 'lx-ask-row' }, ta, go));
+    const btn = h('button', { type: 'button', class: 'lx-ask-btn', 'aria-expanded': 'false', title: 'Ask Claude about this block',
+      onclick: () => { panel.hidden = !panel.hidden; btn.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true'); if (!panel.hidden) ta.focus(); } },
+      h('span', { class: 'lx-ask-dot', 'aria-hidden': 'true' }), 'Ask Claude');
+    card.classList.add('lx-askable');
+    card.prepend(btn); card.append(panel);
+  }
+  function addAsk() {
+    for (const page of Object.keys(PAGE)) {
+      const pg = $(page); if (!pg) continue;
+      pg.querySelectorAll(':scope > .tl-card, :scope > div > .tl-card').forEach((c) => { if (!c.closest('.rk-angles') && c.querySelector('h3')) askBox(c, page); });
+    }
+  }
+  addAsk(); setTimeout(addAsk, 3000);
 })();

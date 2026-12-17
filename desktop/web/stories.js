@@ -61,7 +61,7 @@
     try { await api('rerank', { asset_classes: [...sel.asset_classes], types: [...sel.types] }); load(); } catch (e) { runMsg.textContent = e.message; rerankBtn.disabled = false; }
   } }, 'Rerank now');
   const seg = h('div', { class: 'seg', role: 'tablist', 'aria-label': 'View' });
-  for (const [k, l] of [['stories', 'Stories'], ['ideas', 'Ideas'], ['tickers', 'Ticker ranking']]) seg.append(h('button', { type: 'button', 'data-k': k, onclick: () => { view = k; draw(); } }, l));
+  for (const [k, l] of [['stories', 'Stories'], ['ideas', 'Ideas']]) seg.append(h('button', { type: 'button', 'data-k': k, onclick: () => { view = k; draw(); } }, l));
   const body = h('div', { class: 'st-body' });
   // ideas form
   const ideaText = h('textarea', { class: 'mkr-ta', rows: '3', placeholder: 'An idea, e.g. "gold and bitcoin have traded together this week" or "why are airlines up on a quiet news day?"', 'aria-label': 'Your idea' });
@@ -139,7 +139,7 @@
     runMsg.textContent = !D.has_key ? 'Add the Anthropic key with Episode keys… in the app bar to use Stories.'
       : busy.includes('rerank') ? 'Claude is reading the whole pull… (about a minute)'
       : lastR ? (lastR.status === 'error' ? 'Last rerank stopped: ' + lastR.error : `Last rerank ${new Date(lastR.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (${lastR.trigger}) · pull ${lastR.pull || ''}`) : 'No rerank yet. Rerank now, or wait for the 15:15 pull.';
-    if (view === 'tickers') { drawTickers(); return; }
+    if (view === 'tickers') view = 'stories';
     if (view === 'ideas') {
       const ideas = D.stories.filter((s) => s.source === 'idea');
       const pend = (D.runs || []).filter((r) => r.kind === 'idea' && r.status === 'running');

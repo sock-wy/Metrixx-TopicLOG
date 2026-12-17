@@ -1062,7 +1062,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _story_post(self, rest, body):
         try:
             if rest == "chat":
-                return self._json(stories.ask(body.get("messages"), body.get("story_id"), body.get("topic"), body.get("web", True)))
+                return self._json(stories.ask(body.get("messages"), body.get("story_id"), body.get("topic"), body.get("web", True), body.get("section")))
             if rest == "rerank":
                 return self._json({"run": stories.rerank({"asset_classes": body.get("asset_classes") or [], "types": body.get("types") or []})})
             if rest == "idea":
