@@ -82,7 +82,7 @@ SWITCH=1 ~/topiclog/deploy/deploy.sh deploy    # "Healthy." at the end (SWITCH=1
 ```
 
 2.4 **Check**: open https://topiclog.52.159.72.223.sslip.io (first load takes ~20 s while Caddy gets the certificate).
-Sign in, then look at: last pull time, Library (old MP3/MP4s), Support › Daily picks (history back to Oct). The old http://fqehb6…sslip.io address keeps working.
+Sign in, then look at: last pull time, Library (old MP3/MP4s), Support › Daily picks (history back to Oct). The old http://fqehb6…sslip.io address was turned off on Dec 17.
 Also open https://playbook.52.159.72.223.sslip.io and ask the Playbook one question.
 
 **Roll back** (if anything is wrong): `cd ~/topiclog/deploy && docker compose down && docker start coolify-proxy $OLD`, and `cp ~/.ssh/authorized_keys.bak ~/.ssh/authorized_keys` if woocargo must manage it again.

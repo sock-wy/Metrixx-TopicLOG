@@ -13,8 +13,3 @@
 		flush_interval -1
 	}
 }
-
-# the old Coolify address keeps working for a while, so bookmarks and shared links don't break
-http://fqehb6gsbdocq42raa582rtq.52.159.72.223.sslip.io {
-	reverse_proxy topiclog:8765
-}
