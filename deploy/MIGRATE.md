@@ -78,7 +78,7 @@ docker stop coolify-proxy $OLD
 docker ps --format '{{.Names}}' | grep -i coolify && docker stop $(docker ps -q --filter name=coolify)
 
 # 2.3 start ours
-~/topiclog/deploy/deploy.sh deploy             # "Healthy." at the end
+SWITCH=1 ~/topiclog/deploy/deploy.sh deploy    # "Healthy." at the end (SWITCH=1 only this once)
 ```
 
 2.4 **Check**: open https://topiclog.52.159.72.223.sslip.io (first load takes ~20 s while Caddy gets the certificate).

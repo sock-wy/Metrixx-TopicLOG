@@ -12,6 +12,10 @@ on:
         description: "Deploy even within 10 minutes of a scheduled pull (06:00 / 15:15 CT)"
         type: boolean
         default: false
+      check_only:
+        description: "Only test the SSH connection (deploy nothing)"
+        type: boolean
+        default: false
 concurrency:
   group: deploy-vm
   cancel-in-progress: false
@@ -26,9 +30,14 @@ jobs:
           USER: ${{ secrets.VM_USER }}
           KEY: ${{ secrets.VM_SSH_KEY }}
           FORCE: ${{ inputs.force && '1' || '0' }}
+          CHECK: ${{ inputs.check_only && '1' || '0' }}
         run: |
           if [ -z "$HOST" ] || [ -z "$KEY" ]; then echo "VM_HOST / VM_SSH_KEY not set yet: nothing deployed."; exit 0; fi
           install -m 700 -d ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/id_vm && chmod 600 ~/.ssh/id_vm
           ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          if [ "$CHECK" = 1 ]; then
+            ssh -i ~/.ssh/id_vm -o BatchMode=yes "$USER@$HOST" 'echo "Connected to $(hostname) as $(whoami)"; docker ps --format "{{.Names}}" | sort'
+            exit 0
+          fi
           ssh -i ~/.ssh/id_vm -o BatchMode=yes "$USER@$HOST" "FORCE=$FORCE ~/topiclog/deploy/deploy.sh deploy"

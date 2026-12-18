@@ -12,6 +12,11 @@ for t in 0600 1515; do
     echo "Too close to the ${t:0:2}:${t:2} pull (Chicago time). Run again later, or FORCE=1 $0 $BRANCH"; exit 2
   fi
 done
+# before the switch (MIGRATE.md section 2) the woocargo Coolify proxy still owns ports 80/443 and the old Topic Log still pulls:
+# starting ours now would run two Topic Logs on the same data. Refuse until the switch is done.
+if docker ps --format '{{.Names}}' | grep -qx coolify-proxy && [ "${SWITCH:-0}" != 1 ]; then
+  echo "The woocargo Coolify proxy is still running: the switch (deploy/MIGRATE.md, section 2) is not done yet. Nothing deployed."; exit 3
+fi
 git fetch --quiet origin "$BRANCH"
 git checkout --quiet --force "origin/$BRANCH"
 echo "Deploying $(git log -1 --format='%h %s')"
