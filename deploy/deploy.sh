@@ -3,6 +3,9 @@
 # Usage on the VM:  ~/topiclog/deploy/deploy.sh [branch]   (default: deploy)
 # Refuses to restart within 10 minutes of a scheduled pull (06:00 and 15:15 Chicago) unless FORCE=1.
 set -euo pipefail
+# everything runs inside main(): bash reads the whole function before it starts, so the git checkout below
+# (which replaces this file) can't change what is running mid-way
+main() {
 BRANCH="${1:-deploy}"
 cd "$(dirname "$0")/.."
 now=$(TZ=America/Chicago date +%H%M)
@@ -33,3 +36,6 @@ for i in $(seq 1 30); do
   sleep 4
 done
 echo "Not healthy after 2 minutes:"; docker compose logs --tail 60 topiclog; exit 1
+}
+main "$@"
+exit $?
