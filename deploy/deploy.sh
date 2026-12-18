@@ -24,6 +24,8 @@ cd deploy
 test -f .env || { echo "deploy/.env is missing (see .env.example)"; exit 1; }
 docker compose build --pull topiclog
 docker compose up -d --remove-orphans
+# the Caddyfile is a single-file mount: recreate Caddy so a changed Caddyfile is picked up (a second or two of reconnect)
+docker compose up -d --no-deps --force-recreate caddy
 for i in $(seq 1 30); do
   if docker compose exec -T topiclog python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8765/api/health')" 2>/dev/null; then
     echo "Healthy."; docker image prune -f >/dev/null; exit 0
