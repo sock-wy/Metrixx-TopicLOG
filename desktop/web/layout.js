@@ -58,6 +58,90 @@
     srcPage.append(h('div', { class: 'tl-card' }, h('h3', null, 'Data sources'),
       h('p', { class: 'tl-note' }, 'Where each pull gets its data, the status of the last pull, and the switches that put a source in or out of the score.'), srcCol));
   }
+  // Tokens & credits (Dec 19): every paid API call Topic Log makes, what it used, what it cost, and what is left
+  const usePage = addPage('usage', 'Tokens & credits', 'support', srcPage);
+  (function () {
+    const USES = {
+      anthropic: 'Stories rerank, Ask Claude, script drafts, video scene plans, Supercast titles, the pull digest',
+      elevenlabs: 'MP3 audio in the MYCAST voice, word timings for videos, transcripts',
+      shotstack: 'Rendering the MP4 videos',
+      adanos: 'Social attention (Reddit, X, news) in every pull',
+      bigdata: 'Stock and ETF prices in every pull',
+    };
+    const usd = (v) => v == null ? '–' : v < 0.01 && v > 0 ? '<$0.01' : '$' + v.toFixed(v < 10 ? 2 : 0);
+    const n = (v) => v == null ? '–' : Math.round(v).toLocaleString();
+    const when = (iso) => iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–';
+    const UNIT = { input_tokens: 'in tokens', output_tokens: 'out tokens', web_searches: 'web searches', characters: 'characters', minutes: 'min rendered', calls: 'calls', requests: 'requests' };
+    const units = (u) => Object.entries(u || {}).filter(([k, v]) => UNIT[k] && v).map(([k, v]) => `${k === 'minutes' ? v.toFixed(2) : n(v)} ${UNIT[k]}`).join(' · ') || '–';
+    const body = h('div');
+    usePage.append(h('div', { class: 'tl-card' }, h('h3', null, 'Tokens & credits'),
+      h('p', { class: 'tl-note' }, 'Every paid service Topic Log calls: what it is used for, what this month used and cost, what is left where the service reports it, and what each action costs. Costs are estimates from the list prices below; the billing pages have the exact figures.'), body));
+    let busy = false;
+    async function load() {
+      if (busy) return; busy = true;
+      put(body, h('p', { class: 'tl-note' }, 'Loading…'));
+      try { draw(await (await fetch('/api/usage', { cache: 'no-store' })).json()); }
+      catch (e) { put(body, h('p', { class: 'tl-note' }, 'Could not load: ' + e.message)); }
+      busy = false;
+    }
+    function balance(p) {
+      if (p.id === 'elevenlabs' && p.live && p.live.limit) {
+        const left = p.live.limit - p.live.used, pct = Math.max(0, Math.min(100, 100 * p.live.used / p.live.limit));
+        return h('div', null, h('b', null, `${n(left)} characters left`), h('span', { class: 'tl-note' }, ` of ${n(p.live.limit)} · ${p.live.tier || ''}${p.live.resets ? ' · resets ' + when(new Date(p.live.resets * 1000).toISOString()) : ''}`),
+          h('div', { class: 'us-bar' }, h('i', { style: `width:${pct.toFixed(1)}%` })));
+      }
+      if (p.id === 'adanos' && p.live && p.live.quota_left != null) return h('div', null, h('b', null, `${n(Number(p.live.quota_left))} calls left this month`), h('span', { class: 'tl-note' }, ' (from the last Adanos response)'));
+      return h('p', { class: 'tl-note' }, p.live_error || p.balance);
+    }
+    function draw(d) {
+      if (d.error) { put(body, h('p', { class: 'tl-note' }, d.error)); return; }
+      const cards = d.platforms.map((p) => h('div', { class: 'us-plat' },
+        h('div', { class: 'us-top' }, h('b', null, p.name), h('a', { href: p.bill, target: '_blank', rel: 'noopener', class: 'tl-note' }, 'Billing ↗')),
+        h('p', { class: 'tl-note' }, USES[p.id] || ''),
+        h('div', { class: 'us-nums' }, h('div', null, h('span', null, 'This month'), h('b', null, usd(p.month_cost))), h('div', null, h('span', null, 'Today'), h('b', null, usd(p.today_cost))), h('div', null, h('span', null, 'Calls logged'), h('b', null, n(p.calls)))),
+        h('p', { class: 'tl-note' }, units(p.month_units)),
+        h('div', { class: 'us-bal' }, h('span', { class: 'tl-note' }, 'Left'), balance(p))));
+      const feats = d.features.length ? h('table', { class: 'tl-table' }, h('thead', null, h('tr', null, ['Action', 'Runs', 'Average', 'Last run', 'Most', 'Services'].map((t) => h('th', null, t)))),
+        h('tbody', null, d.features.map((f) => h('tr', null, h('td', null, f.feature), h('td', null, f.runs), h('td', null, usd(f.avg)), h('td', null, usd(f.last)), h('td', null, usd(f.max)), h('td', null, f.platforms.join(', '))))))
+        : h('p', { class: 'tl-note' }, 'Nothing logged yet. Each paid call is logged from now on; until then, the typical costs below are the guide.');
+      const est = h('table', { class: 'tl-table' }, h('thead', null, h('tr', null, ['Action', 'What it uses', 'Typical cost'].map((t) => h('th', null, t)))),
+        h('tbody', null, d.estimates.map((e) => h('tr', null, h('td', null, e.action), h('td', { class: 'tl-note' }, e.how), h('td', null, e.usd)))));
+      const recent = d.recent.length ? h('table', { class: 'tl-table' }, h('thead', null, h('tr', null, ['When', 'Service', 'Action', 'Used', 'Cost'].map((t) => h('th', null, t)))),
+        h('tbody', null, d.recent.map((r) => h('tr', null, h('td', null, when(r.at)), h('td', null, r.platform), h('td', null, r.feature), h('td', { class: 'tl-note' }, units(r.units)), h('td', null, usd(r.cost))))))
+        : h('p', { class: 'tl-note' }, 'No calls logged yet.');
+      const RL = { anthropic_input_per_mtok: 'Claude input, $ per million tokens', anthropic_output_per_mtok: 'Claude output, $ per million tokens', anthropic_cache_write_per_mtok: 'Claude cache write, $ per million', anthropic_cache_read_per_mtok: 'Claude cache read, $ per million',
+        anthropic_web_search_each: 'Claude web search, $ each', elevenlabs_per_1k_chars: 'ElevenLabs, $ per 1,000 characters', elevenlabs_per_request_other: 'ElevenLabs timings / transcript, $ per call', shotstack_per_minute: 'Shotstack, $ per rendered minute', adanos_per_call: 'Adanos, $ per call', bigdata_per_call: 'Bigdata.com, $ per call' };
+      const ins = {};
+      const rates = h('div', { class: 'us-rates' }, Object.entries(d.rates).map(([k, v]) => h('label', null, h('span', null, RL[k] || k), ins[k] = h('input', { type: 'number', step: 'any', min: '0', value: String(v) }))));
+      const msg = h('span', { class: 'tl-note' });
+      const save = h('button', { class: 'btn', type: 'button', onclick: async () => {
+        msg.textContent = 'Saving…';
+        try { const r = await (await fetch('/api/usage/rates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rates: Object.fromEntries(Object.entries(ins).map(([k, i]) => [k, Number(i.value)])) }) })).json(); draw(r); }
+        catch (e) { msg.textContent = e.message; }
+      } }, 'Save prices');
+      put(body,
+        h('div', { class: 'us-head' }, h('div', null, h('span', { class: 'tl-note' }, 'All services, this month'), h('b', { class: 'us-total' }, usd(d.month_total))),
+          h('span', { class: 'tl-note' }, d.since ? 'Logging since ' + when(d.since) : 'Logging starts with the next paid call'),
+          h('button', { class: 'btn', type: 'button', onclick: load }, 'Refresh')),
+        h('div', { class: 'us-grid' }, cards),
+        h('p', { class: 'tl-note' }, 'Free, no key: Kalshi, Polymarket, Kalshi perps, Coinbase · Binance · Kraken, Yahoo, Nasdaq, SEC.'),
+        h('h4', null, 'Cost per action, measured'), feats,
+        h('h4', null, 'Typical cost per action'), est,
+        h('h4', null, 'Recent calls'), h('div', { class: 'us-scroll' }, recent),
+        h('details', { class: 'us-prices' }, h('summary', null, 'Prices used for the estimates'), rates, h('div', { class: 'st-row' }, save, msg)));
+    }
+    const t = $('tab-usage'); if (t) t.addEventListener('click', load);
+    if (location.hash === '#usage') setTimeout(load, 50);
+  })();
+  const usCss = document.createElement('style');
+  usCss.textContent = `.us-head{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:6px 0 14px}.us-head>div{display:flex;flex-direction:column}.us-total{font-size:28px}
+.us-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-bottom:10px}
+.us-plat{border:1px solid var(--line,#2a313e);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.us-top{display:flex;justify-content:space-between;align-items:baseline}.us-nums{display:flex;gap:18px}.us-nums div{display:flex;flex-direction:column}.us-nums span{font-size:12px;opacity:.7}.us-nums b{font-size:18px}
+.us-bal{border-top:1px solid var(--line,#2a313e);padding-top:6px}.us-bar{height:6px;border-radius:3px;background:rgba(127,127,127,.25);margin-top:6px;overflow:hidden}.us-bar i{display:block;height:100%;background:#895290}
+.us-scroll{max-height:420px;overflow:auto}.us-rates{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;margin:8px 0}.us-rates label{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px}.us-rates input{width:90px}
+#usage h4{margin:18px 0 8px}#usage .tl-table th,#usage .tl-table td{text-align:left}`;
+  document.head.append(usCss);
   // Rank changes moves to Market (what changed this pull and why); the daily-pick history stays in Support as Ranking history
   const rcPage = addPage('rankchg', 'Rank changes', 'market', $('ranks'));
   for (const id of ['card-rk-head', 'card-rk-drivers', 'rk-angles']) { const e = $(id); if (e) rcPage.append(e); }
@@ -66,7 +150,7 @@
   const ORDER = [
     ['tab-brief', 'market', 'Briefing'], ['tab-moves', 'market', 'Market moves'], ['tab-rankchg', 'market', 'Rank changes'], ['tab-symbols', 'market', 'Topics & events'],
     ['tab-market', 'market', 'Market data'],
-    ['tab-sources', 'support', 'Data sources'], ['tab-ranks', 'support', 'Ranking history'], ['tab-daily', 'support', 'Daily picks'],
+    ['tab-sources', 'support', 'Data sources'], ['tab-usage', 'support', 'Tokens & credits'], ['tab-ranks', 'support', 'Ranking history'], ['tab-daily', 'support', 'Daily picks'],
     ['tab-runs', 'support', 'Daily steps'], ['tab-raw', 'support', 'Raw data'],
   ];
   const appsFirst = tabs.querySelector('.tl-tab[data-group="apps"]');

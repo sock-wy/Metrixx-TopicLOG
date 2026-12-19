@@ -135,6 +135,8 @@ episode.init(SUP, DATA, APP, EXE_DIR)
 import stories  # noqa: E402  (Stories: Claude reranks the whole pull into story cards; ideas; text-only chat)
 stories.init(SUP, DATA, APP)
 import watch  # noqa: E402  (viewing page + share link for each finished MP4)
+import usage  # noqa: E402  (Support > Tokens & credits: every paid API call, its units and cost)
+usage.install(DATA, SETTINGS)
 
 
 def load_settings():
@@ -302,6 +304,18 @@ exports/       Ranking reports (PDF and Excel) from the Export buttons.
 
 Times in file names are Chicago time (CT). Not investment advice.
 """
+
+
+def _adanos_left():
+    """Adanos monthly quota left, as the last pull saw it (runs.json)."""
+    q = (state.get("summary") or {}).get("adanos_quota_left")
+    if q is None:
+        try:
+            runs = json.loads((DATA / "runs.json").read_text())
+            q = next((r.get("adanos_quota_left") for r in reversed(runs) if r.get("adanos_quota_left") is not None), None)
+        except Exception:
+            q = None
+    return q
 
 
 def pull():
@@ -1228,6 +1242,11 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError as e:
                 return self._json({"error": str(e)}, 404)
             return self._json({"error": "unknown"}, 404)
+        if self.path.split("?")[0] == "/api/usage":
+            try:
+                return self._json(usage.report(self._mp4_keys(), adanos_quota=_adanos_left()))
+            except Exception as e:
+                return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         if self.path.startswith("/api/watch/"):
             return self._watch_api(self.path.split("?")[0][len("/api/watch/"):])
         if self.path.startswith("/api/mp4/"):
@@ -1279,6 +1298,11 @@ class Handler(SimpleHTTPRequestHandler):
             return
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}")
+        if self.path == "/api/usage/rates":
+            s = load_settings()
+            s["usage_rates"] = {k: float(v) for k, v in (body.get("rates") or {}).items() if k in usage.RATES}
+            save_settings(s)
+            return self._json(usage.report(self._mp4_keys(), adanos_quota=_adanos_left()))
         if self.path.startswith("/api/mp4/"):
             return self._mp4_post(self.path[len("/api/mp4/"):], body)
         if self.path.startswith("/api/mkr/"):

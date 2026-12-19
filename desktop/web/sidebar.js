@@ -29,7 +29,7 @@
     ['market', 'Market', [['tab-brief', 'Briefing'], ['tab-moves', 'Market moves'], ['tab-rankchg', 'Rank changes'], ['tab-symbols', 'Topics & events'], ['tab-market', 'Market data']]],
     ['apps', 'Listening to Market', [['tab-stories', 'Stories'], ['tab-studio', 'Studio'], ['tab-pub', 'Supercast summary'], ['tab-library', 'Library', 'library'],
       ['sep', 'Tools'], ['tab-card', 'Topic card'], ['tab-episode', 'Script', 'episode'], ['tab-audio', 'Audio', 'audio'], ['tab-mp4', 'Video', 'mp4']]],
-    ['support', 'Support · History & Data', [['tab-sources', 'Data sources'], ['tab-ranks', 'Ranking history'], ['tab-daily', 'Daily picks'], ['tab-runs', 'Daily steps'], ['tab-raw', 'Raw data']]],
+    ['support', 'Support · History & Data', [['tab-sources', 'Data sources'], ['tab-usage', 'Tokens & credits'], ['tab-ranks', 'Ranking history'], ['tab-daily', 'Daily picks'], ['tab-runs', 'Daily steps'], ['tab-raw', 'Raw data']]],
   ];
   // open / closed state of each section and of the whole sidebar, remembered in this browser
   const KEY = 'tl.nav';
