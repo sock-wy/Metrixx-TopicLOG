@@ -13,3 +13,10 @@
 		flush_interval -1
 	}
 }
+# MY PLAYBOOK PT, Private Tutor Edition (container mpb-tutor, started with mpb-tutor/deploy/tutor.sh, same keys file)
+{$TUTOR_DOMAIN:tutor.52.159.72.223.sslip.io} {
+	encode gzip
+	reverse_proxy mpb-tutor:8790 {
+		flush_interval -1
+	}
+}
