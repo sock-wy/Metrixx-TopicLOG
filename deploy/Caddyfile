@@ -6,12 +6,10 @@
 		flush_interval -1
 	}
 }
-# Market Playbook (container mpb-playbook, source in ~/mpb-playbook, keys in /etc/mpb-playbook.env)
+# Old Market Playbook PRO (v2026.11.27) retired Dec 20: its address now sends readers to MY PLAYBOOK PT.
+# To bring it back: put the reverse_proxy to mpb-playbook:8790 back here and start that container.
 {$PLAYBOOK_DOMAIN:playbook.52.159.72.223.sslip.io} {
-	encode gzip
-	reverse_proxy mpb-playbook:8790 {
-		flush_interval -1
-	}
+	redir https://{$TUTOR_DOMAIN:tutor.52.159.72.223.sslip.io}{uri} 302
 }
 # MY PLAYBOOK PT, Private Tutor Edition (container mpb-tutor, started with mpb-tutor/deploy/tutor.sh, same keys file)
 {$TUTOR_DOMAIN:tutor.52.159.72.223.sslip.io} {
