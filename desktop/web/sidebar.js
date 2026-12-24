@@ -5,7 +5,7 @@
 (function () {
   const root = document.getElementById('dash-root');
   const tabs = root && root.querySelector('.tl-tabs');
-  if (!tabs || document.documentElement.dataset.edition === 'customer') return;
+  if (!tabs || (document.documentElement.dataset.edition === 'customer' && document.documentElement.dataset.public !== '1')) return;
   const h = (tag, attrs, ...kids) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
@@ -45,6 +45,7 @@
       const b = h('button', { type: 'button', class: 'lx-nav-item', 'data-tab': id, onclick: () => go(id) }, h('span', null, l), count ? h('span', { class: 'lx-nav-n', 'data-count': count }) : null);
       items.push(b); list.append(b);
     }
+    if (!list.querySelector('.lx-nav-item')) return null;  // a section with no pages (public version: Listening to Market)
     const sec = h('div', { class: 'lx-nav-sec' + (st['c_' + g] ? ' shut' : ''), 'data-g': g });
     const head = h('button', { type: 'button', class: 'lx-nav-h', 'aria-expanded': st['c_' + g] ? 'false' : 'true', 'aria-controls': list.id, title: 'Show or hide ' + label,
       onclick: () => {

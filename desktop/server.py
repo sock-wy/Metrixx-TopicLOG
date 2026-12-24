@@ -461,11 +461,28 @@ def sc_view(s):
 
 
 PASSWORD = os.environ.get("TOPICLOG_PASSWORD", "") if SERVER else ""
+# Public (user) version, Dec 24: a second password opens a read-only Topic Log on the same server.
+# It sees Workbench (ranking only), Market (with Ask Claude) and part of Support; no Listening to Market, keys, pulls or costs.
+PUBLIC_PASSWORD = os.environ.get("TOPICLOG_PUBLIC_PASSWORD", "") if SERVER else ""
+PUBLIC_GET_DENY = ("/api/usage", "/api/watch/", "/api/mp4/", "/api/mkr/", "/api/pub/", "/api/lib/", "/api/sc/", "/api/ep/", "/api/story/",
+                   "/api/files/", "/api/card/")
+PUBLIC_POST_ALLOW = ("/api/chat", "/api/export-table", "/api/export")
+PUBLIC_ASK = {"per_ip": {}, "day": "", "n": 0}
+PUBLIC_ASK_PER_IP, PUBLIC_ASK_WINDOW, PUBLIC_ASK_DAY = 20, 600, 400
 
 
 class Handler(SimpleHTTPRequestHandler):
+    role = "admin"
+
+    def _public(self):
+        return self.role == "public"
+
+    def _cust(self):
+        return EDITION == "customer" or self.role == "public"
+
     def _authed(self):
-        """Server mode: HTTP Basic auth (any user name, the TOPICLOG_PASSWORD password)."""
+        """Server mode: HTTP Basic auth (any user name). TOPICLOG_PASSWORD opens everything; TOPICLOG_PUBLIC_PASSWORD opens the public version."""
+        self.role = "admin"
         if not PASSWORD or self.path == "/api/health":
             return True
         import base64
@@ -477,11 +494,29 @@ class Handler(SimpleHTTPRequestHandler):
             pw = ""
         if hmac.compare_digest(pw.encode(), PASSWORD.encode()):
             return True
+        if PUBLIC_PASSWORD and hmac.compare_digest(pw.encode(), PUBLIC_PASSWORD.encode()):
+            self.role = "public"
+            return True
         self.send_response(401)
         self.send_header("WWW-Authenticate", 'Basic realm="Topic Log"')
         self.send_header("Content-Length", "0")
         self.end_headers()
         return False
+
+    def _public_ask_ok(self):
+        """Ask Claude in the public version: 20 questions per visitor per 10 minutes, 400 a day in all."""
+        ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+        now, day = time.time(), dt.date.today().isoformat()
+        if PUBLIC_ASK["day"] != day:
+            PUBLIC_ASK.update(day=day, n=0, per_ip={})
+        if PUBLIC_ASK["n"] >= PUBLIC_ASK_DAY:
+            return False, "Ask Claude has reached today's limit. Please try again tomorrow."
+        hits = [t for t in PUBLIC_ASK["per_ip"].get(ip, []) if now - t < PUBLIC_ASK_WINDOW]
+        if len(hits) >= PUBLIC_ASK_PER_IP:
+            return False, "Too many questions in a short time. Please wait a few minutes."
+        PUBLIC_ASK["per_ip"][ip] = hits + [now]
+        PUBLIC_ASK["n"] += 1
+        return True, ""
 
     def __init__(self, *a, **k):
         super().__init__(*a, directory=str(WEB), **k)
@@ -1192,6 +1227,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._watch()
         if not self._authed():
             return
+        if self._public() and self.path.split("?")[0].startswith(PUBLIC_GET_DENY):
+            return self._json({"error": "not in the public version"}, 403)
         if self.path.startswith("/api/data/"):
             name = self.path.split("/")[-1].split("?")[0]
             if name not in DATASETS:
@@ -1261,15 +1298,24 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         if self.path.startswith("/api/sc/"):
-            if EDITION == "customer":
+            if self._cust():
                 return self._json({"error": "not in this edition"}, 404)
             return self._json(sc_view(load_settings()))
         if self.path.startswith("/api/ep/"):
             return self._ep_get(self.path.split("?")[0][len("/api/ep/"):])
         if self.path.startswith("/api/story/"):
-            if EDITION == "customer":
+            if self._cust():
                 return self._json({"error": "not in this edition"}, 404)
             return self._story_get(self.path.split("?")[0][len("/api/story/"):])
+        if self.path.split("?")[0] in ("/", "/index.html") and self._public():
+            b = (WEB / "index.html").read_text(encoding="utf-8").replace('<html lang="en">', '<html lang="en" data-edition="customer" data-public="1">', 1).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
         if self.path.split("?")[0] in ("/", "/index.html") and EDITION == "customer":
             b = (WEB / "index.html").read_text(encoding="utf-8").replace('<html lang="en">', '<html lang="en" data-edition="customer">', 1).replace("<title>Topic Log</title>", "<title>Topic Log Pro</title>", 1).replace('Topic Log</span>', 'Topic Log Pro</span>', 1).encode()
             self.send_response(200)
@@ -1290,7 +1336,11 @@ class Handler(SimpleHTTPRequestHandler):
                                "pick_slot": PICK_SLOT, "tz": TZ_NAME, "max_slots": MAX_SLOTS, "min_gap": MIN_GAP_MIN,
                                "has_key": bool(s.get("adanos_key")),
                                "keys": {k: bool(s.get(k)) for k in ("adanos_key", "bigdata_key", "benzinga_key", "helius_key")}, "data_dir": str(DATA), "out_dir": str(OUT),
-                               "version": VERSION, "edition": EDITION, "server": SERVER})
+                               "version": VERSION, "edition": EDITION, "server": SERVER}
+                              if not self._public() else
+                              {k: v for k, v in state.items() if k in ("running", "last_run", "summary", "error")} | {
+                               "next_run": nxt.isoformat() if nxt else state["next_run"], "schedule": clean_schedule(s.get("schedule")),
+                               "tz": TZ_NAME, "version": VERSION, "edition": "customer", "public": True, "server": SERVER})
         return super().do_GET()
 
     def do_POST(self):
@@ -1298,6 +1348,20 @@ class Handler(SimpleHTTPRequestHandler):
             return
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}")
+        if self._public():
+            if self.path not in PUBLIC_POST_ALLOW:
+                return self._json({"error": "not in the public version"}, 403)
+            if self.path == "/api/chat":
+                ok, why = self._public_ask_ok()
+                if not ok:
+                    return self._json({"error": why}, 429)
+                msgs = (body.get("messages") or [])[-8:]
+                if sum(len(str(m.get("content", ""))) for m in msgs if isinstance(m, dict)) > 6000:
+                    return self._json({"error": "That question is too long."}, 400)
+                try:
+                    return self._json(stories.ask(msgs, None, body.get("topic"), body.get("web", True), body.get("section")))
+                except Exception as e:
+                    return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         if self.path == "/api/usage/rates":
             s = load_settings()
             s["usage_rates"] = {k: float(v) for k, v in (body.get("rates") or {}).items() if k in usage.RATES}
@@ -1318,7 +1382,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.startswith("/api/ep/"):
             return self._ep_post(self.path[len("/api/ep/"):], body)
         if self.path.startswith("/api/story/") or self.path == "/api/chat":
-            if EDITION == "customer":
+            if self._cust():
                 return self._json({"error": "not in this edition"}, 404)
             return self._story_post(self.path[len("/api/story/"):] if self.path.startswith("/api/story/") else "chat", body)
         if self.path == "/api/refresh":

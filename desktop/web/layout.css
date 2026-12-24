@@ -116,3 +116,7 @@
 #dash-root .lx-ask-a { margin: 0; white-space: pre-wrap; font-size: 13.5px; line-height: 1.55; }
 #dash-root .lx-ask-row { display: flex; gap: 8px; align-items: flex-end; }
 #dash-root .lx-ask-in { flex: 1; font: inherit; font-size: 14px; color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+
+/* public (user) version: read-only — no pulls, no schedule, no keys, no making scripts / audio / video */
+html[data-public] #ab-sched, html[data-public] #ab-refresh, html[data-public] #ab-keybtn, html[data-public] #ab-epkeys, html[data-public] #ab-sched-panel,
+html[data-public] .flow-chips, html[data-public] #moves .lx-bar, html[data-public] #moves .lx-check, html[data-public] .lx-nav-foot { display: none !important; }

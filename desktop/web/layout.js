@@ -23,7 +23,8 @@
   const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter((c) => c != null && c !== false));
   const $ = (id) => document.getElementById(id);
   const num = (v) => typeof v === 'number' && isFinite(v);
-  if (CUSTOMER) return;  // the public edition keeps its own layout (Output only)
+  const PUBLIC = document.documentElement.dataset.public === '1';  // public (user) version on the server: same layout, read-only
+  if (CUSTOMER && !PUBLIC) return;  // the desktop customer edition keeps its own layout (Output only)
 
   // ------------------------------------------------------------------ sections and sub-tabs
   groups.append(h('button', { type: 'button', class: 'tl-group', 'data-group': 'support', 'aria-pressed': 'false' }, 'Support · History & Data'));
@@ -228,7 +229,7 @@
   // First screen = the algorithm's ranking (pick tiles + full table); Second screen = Claude's picks, with the top-10 cards under them
   const fsHead = h('div', { class: 'lx-head' }, h('h3', null, 'First screen'), fsNote);
   fs1st.replaceChildren(h('div', { class: 'lx-head' }, h('h3', { class: 'lx-sub' }, 'Top 10 at a glance'), h('span', { class: 'tl-note' }, 'Where each came from and why it ranks')), fsGrid);
-  const seq = [colhead, fsHead, $('pick'), $('card-table'), ss2nd, fs1st,
+  const seq = [colhead, fsHead, $('pick'), $('card-table'), PUBLIC ? null : ss2nd, fs1st,
     out.querySelector(':scope > .cx-row'), out.querySelector(':scope > .cx-box'), $('card-detail')].filter(Boolean);
   for (const e of seq) out.append(e);
 
@@ -410,4 +411,10 @@
     }
   }
   addAsk(); setTimeout(addAsk, 3000);
+  // ------------------------------------------------------------------ public (user) version: drop everything that makes content or costs money
+  if (PUBLIC) {
+    document.querySelectorAll('.tl-tab[data-group="apps"], .tl-group[data-group="apps"]').forEach((e) => e.remove());
+    for (const id of ['tab-usage', 'tab-runs', 'tab-raw', 'tab-card', 'tab-epkeys']) { const t = $(id); if (t) t.remove(); }
+    const first = tabs.querySelector('.tl-tab[data-group="workbench"], .tl-tab'); if (first && !tabs.querySelector('.tl-tab[aria-selected="true"]')) first.click();
+  }
 })();
