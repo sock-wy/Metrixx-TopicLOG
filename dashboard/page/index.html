@@ -411,7 +411,7 @@
   <!-- ============================== Daily picks -->
   <section class="tl-page" id="daily" role="tabpanel" aria-labelledby="tab-daily" hidden>
     <div class="tl-card" id="card-daily-chart">
-      <h3>Daily pick, afternoon pull (16:15 ET = 15:15 CT)</h3>
+      <h3>Daily pick, 5 PM pull (17:00 CT = 18:00 ET)</h3>
       <p class="tl-note">The rank-1 topic's score each day, labelled with the topic. The pick is the default ranking of the day: w2 from Oct 24, w1 on Oct 23, w0 before. This is Sheet 2 (2_topic_log) as of the pick time; Step 4 (the editor's pick) and the episode log come later.</p>
       <div class="tl-chart" id="daily-chart" data-source="daily_log"></div>
     </div>
@@ -476,7 +476,7 @@
     <div class="rk-angles" id="rk-angles"></div>
     <div class="tl-card" id="card-rk-picks">
       <h3>Daily picks and what happened next</h3>
-      <p class="tl-note">The #1 of each day's pick-of-record pull (15:15 CT), and where it ranked the next day.</p>
+      <p class="tl-note">The #1 of each day's pick-of-record pull (17:00 CT), and where it ranked the next day.</p>
       <div class="tl-scroll" style="max-height: 22rem"><table class="tl-table" id="rk-picks"><thead><tr>
         <th class="l">Date</th><th class="l">#1</th><th class="l tl-hide-sm">Name</th><th class="l tl-hide-sm">Category</th><th>Rank next day</th>
       </tr></thead><tbody></tbody></table></div>
@@ -1253,12 +1253,12 @@ window.TL = (() => {
   function drawDaily() {
     const tbody = document.querySelector('#daily-table tbody');
     const box = document.getElementById('daily-chart');
-    if (!ok('daily_log')) { emptyRow(tbody, 8, dash.data('daily_log').status === 'loading' ? 'Loading…' : 'The first entry lands with the afternoon pull (16:15 ET).'); box.replaceChildren(); return; }
+    if (!ok('daily_log')) { emptyRow(tbody, 8, dash.data('daily_log').status === 'loading' ? 'Loading…' : 'The first entry lands with the 5 PM CT pull.'); box.replaceChildren(); return; }
     const RK = (r) => ('pick_rank' in r ? r.pick_rank : 'w1_rank' in r ? r.w1_rank : r.rank);  // the default of the day: w2 from Oct 24, w1 on Oct 23, w0 before
     const all = rows('daily_log').map((r) => ({ ...r, d_rank: RK(r), d_score: r.pick_score ?? r.w1_score ?? r.demand_score, d_tier: r.pick_tier ?? r.w1_tier ?? r.tier })).filter((r) => r.d_rank != null && r.d_rank <= 5);
     const { out, s } = sortRows('daily', all, 'date', 'desc');
     ariaSort('daily-table', s);
-    if (!out.length) emptyRow(tbody, 8, 'The first entry lands with the afternoon pull (16:15 ET).');
+    if (!out.length) emptyRow(tbody, 8, 'The first entry lands with the 5 PM CT pull.');
     else {
       const frag = document.createDocumentFragment();
       for (const r of out) {
@@ -1274,7 +1274,7 @@ window.TL = (() => {
     if (state.page !== 'daily' || !box.clientWidth) return;
     box.replaceChildren();
     const picks = rows('daily_log').filter((r) => RK(r) === 1).map((r) => ({ d: new Date(r.date + 'T00:00:00Z'), s: r.pick_score ?? r.w1_score ?? r.demand_score, topic: r.topic })).sort((a, b) => a.d - b.d);
-    if (!picks.length) { box.append(el('p', 'tl-note', 'No daily pick recorded yet. The afternoon pull (16:15 ET) writes the first one.')); return; }
+    if (!picks.length) { box.append(el('p', 'tl-note', 'No daily pick recorded yet. The 5 PM CT pull writes the first one.')); return; }
     const W = box.clientWidth, H = 260, m = { t: 20, r: 16, b: 28, l: 40 };
     const x = d3.scaleBand(picks.map((p) => +p.d), [m.l, W - m.r]).padding(0.3);
     const y = d3.scaleLinear([0, 1], [H - m.b, m.t]);

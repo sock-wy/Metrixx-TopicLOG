@@ -25,7 +25,7 @@
   };
   const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
   const NAV = [
-    ['workbench', 'Workbench', [['tab-ranking', 'Algorithm & output']]],
+    ['workbench', 'Workbench', [['tab-featured', 'Featured videos'], ['tab-ranking', 'Algorithm & output']]],
     ['market', 'Market', [['tab-brief', 'Briefing'], ['tab-moves', 'Market moves'], ['tab-rankchg', 'Rank changes'], ['tab-symbols', 'Topics & events'], ['tab-market', 'Market data']]],
     ['apps', 'Listening to Market', [['tab-stories', 'Stories'], ['tab-studio', 'Studio'], ['tab-pub', 'Supercast summary'], ['tab-library', 'Library', 'library'],
       ['sep', 'Tools'], ['tab-card', 'Topic card'], ['tab-episode', 'Script', 'episode'], ['tab-audio', 'Audio', 'audio'], ['tab-mp4', 'Video', 'mp4']]],

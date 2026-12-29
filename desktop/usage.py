@@ -317,7 +317,7 @@ def report(keys=None, adanos_quota=None):
 
 # typical cost per action before Topic Log has logged its own runs (Dec 19 2026 run on a 4:42 episode)
 ESTIMATES = [
-    {"action": "One pull (06:00 or 15:15)", "how": "about 480 Adanos calls (out of the monthly quota), Bigdata.com prices, a short Claude digest", "usd": "about $0.05 in Claude; Adanos and Bigdata come out of their plans"},
+    {"action": "One pull (05:00 or 17:00 CT)", "how": "about 480 Adanos calls (out of the monthly quota), Bigdata.com prices, a short Claude digest", "usd": "about $0.05 in Claude; Adanos and Bigdata come out of their plans"},
     {"action": "Stories rerank", "how": "Claude reads the whole pull (~40k in, ~6k out tokens)", "usd": "about $0.15"},
     {"action": "Ask Claude (one question)", "how": "~8k in, ~800 out tokens, up to 3 web searches", "usd": "about $0.03 to $0.06"},
     {"action": "Script draft", "how": "~25k in, ~3k out tokens, ~5 web searches", "usd": "about $0.12"},

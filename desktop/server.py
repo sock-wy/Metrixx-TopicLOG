@@ -55,12 +55,12 @@ EDITION = _edition()
 DATASETS = ["topic_log", "score_history", "daily_log", "runs", "adanos_daily", "symbol_appendix", "market_data",
             "us_stocks", "earnings_calendar", "us_movers", "polymarket", "crypto_spot", "events",
             "kalshi_perps", "venue_appendix", "sectors", "news", "briefing", "claude_digest", "rank_changes"]
-# Pull schedule (v1.0, Nov 8): times of day in Chicago time, set in the app (Schedule…). 15:15 CT (= 16:15 ET) is the
+# Pull schedule (v1.0, Nov 8): times of day in Chicago time, set in the app (Schedule…). 17:00 CT (= 18:00 ET; 15:15 CT before Dec 30) is the
 # pick of record and cannot be removed. A changed schedule starts from the next time; a time missed while the
 # computer slept runs on wake.
 TZ_NAME = "America/Chicago"
-PICK_SLOT = "15:15"
-DEFAULT_SCHEDULE = [{"t": "06:00", "on": True}, {"t": PICK_SLOT, "on": True}]
+PICK_SLOT = "17:00"  # 5 PM CT (18:00 ET) since Dec 30; 15:15 CT before
+DEFAULT_SCHEDULE = [{"t": "05:00", "on": True}, {"t": PICK_SLOT, "on": True}]
 MAX_SLOTS, MIN_GAP_MIN = 6, 30
 DEFAULT_SETTINGS = {"adanos_key": "", "schedule": DEFAULT_SCHEDULE, "weekdays_only": False, "schedule_set_at": None}
 INTERVAL_V = 4  # v4: the schedule replaces the interval menu; older settings move to the default schedule once
@@ -331,7 +331,8 @@ def pull():
         state.update(last_ok=dt.datetime.now(dt.timezone.utc).isoformat(), summary=row)
         try:  # Stories: Claude reranks the pull into story cards (default: after the pick of record only)
             hm = dt.datetime.now(_tz()).strftime("%H:%M")
-            stories.auto_after_pull(hm >= f"{int(PICK_SLOT[:2]):02d}:{int(PICK_SLOT[3:]) - 5:02d}", s.get("story_auto") or "record")
+            _pm = int(PICK_SLOT[:2]) * 60 + int(PICK_SLOT[3:]) - 5
+            stories.auto_after_pull(hm >= f"{_pm // 60:02d}:{_pm % 60:02d}", s.get("story_auto") or "record")
         except Exception:
             pass
     except Exception as e:
@@ -466,6 +467,7 @@ PASSWORD = os.environ.get("TOPICLOG_PASSWORD", "") if SERVER else ""
 PUBLIC_PASSWORD = os.environ.get("TOPICLOG_PUBLIC_PASSWORD", "") if SERVER else ""
 PUBLIC_GET_DENY = ("/api/usage", "/api/watch/", "/api/mp4/", "/api/mkr/", "/api/pub/", "/api/lib/", "/api/sc/", "/api/ep/", "/api/story/",
                    "/api/files/", "/api/card/")
+SHOWCASE_DEFAULT = ["2026-12-07_TSLA", "2026-12-11_UAL", "2026-12-10_GME", "2026-12-01_NCLH_2", "2026-12-07_TOL_2"]
 PUBLIC_POST_ALLOW = ("/api/chat", "/api/export-table", "/api/export")
 PUBLIC_ASK = {"per_ip": {}, "day": "", "n": 0}
 PUBLIC_ASK_PER_IP, PUBLIC_ASK_WINDOW, PUBLIC_ASK_DAY = 20, 600, 400
@@ -707,6 +709,26 @@ class Handler(SimpleHTTPRequestHandler):
             k.update({a: b for a, b in mp4util.load_keys().items() if a.startswith("shotstack")})
         k["shotstack_env"] = k.get("shotstack_env") or "stage"
         return k
+
+    def _showcase(self):
+        """Featured videos: settings["showcase"] (job folders, in order), else the default five. Each item: title, date, video url."""
+        js = {j.get("folder"): j for j in (mp4.jobs(out_dir("episodes")) if mp4 else []) if j.get("video") and j.get("status") == "done"}
+        ids = load_settings().get("showcase")
+        if ids is None:
+            ids = [i for i in SHOWCASE_DEFAULT if i in js]
+        items = []
+        for i in ids:
+            j = js.get(i)
+            if not j:
+                continue
+            pub = _rj(out_dir("episodes") / i / "publish.json") or {}
+            q = urllib.parse.quote
+            items.append({"id": i, "title": pub.get("title") or j.get("title") or i, "date": i[:10] if re.match(r"\d{4}-\d\d-\d\d", i) else "", "topic": (j.get("slug") or "").split("_")[-1],
+                          "file": j["video"], "url": f"/api/showcase/file/{q(i)}/{q(j['video'])}",
+                          "poster": f"/api/showcase/file/{q(i)}/charts/scene_01.png" if (out_dir("episodes") / i / "charts/scene_01.png").exists() else None})
+        avail = [] if self._public() else [{"id": f, "title": (_rj(out_dir("episodes") / f / "publish.json") or {}).get("title") or j.get("title") or f,
+                                              "date": f[:10] if re.match(r"\d{4}-\d\d-\d\d", f) else ""} for f, j in js.items()]
+        return {"items": items, "ids": [x["id"] for x in items], "available": avail}
 
     def _mp4_job(self, name):
         name = pathlib.Path(str(name or "")).name
@@ -1229,6 +1251,15 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self._public() and self.path.split("?")[0].startswith(PUBLIC_GET_DENY):
             return self._json({"error": "not in the public version"}, 403)
+        if self.path.split("?")[0] == "/api/showcase":  # Featured videos: the MP4s chosen in the full version (both versions read this)
+            return self._json(self._showcase())
+        if self.path.startswith("/api/showcase/file/"):  # only a featured job's video and its first scene image
+            _, _, _, _, job, *rest = urllib.parse.unquote(self.path.split("?")[0]).split("/")
+            it = next((i for i in self._showcase()["items"] if i["id"] == job), None)
+            if not it or "/".join(rest) not in (it["file"], "charts/scene_01.png"):
+                return self._json({"error": "no file"}, 404)
+            f = out_dir("episodes") / job / "/".join(rest)
+            return self._file(f) if f.is_file() else self._json({"error": "no file"}, 404)
         if self.path.startswith("/api/data/"):
             name = self.path.split("/")[-1].split("?")[0]
             if name not in DATASETS:
@@ -1362,6 +1393,13 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json(stories.ask(msgs, None, body.get("topic"), body.get("web", True), body.get("section")))
                 except Exception as e:
                     return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+        if self.path == "/api/showcase":  # full version: choose which finished MP4s the public version features
+            ids = [str(i) for i in (body.get("ids") or []) if isinstance(i, (str, int))][:12]
+            done = {j.get("folder") for j in (mp4.jobs(out_dir("episodes")) if mp4 else []) if j.get("video")}
+            s = load_settings()
+            s["showcase"] = [i for i in ids if i in done]
+            save_settings(s)
+            return self._json(self._showcase())
         if self.path == "/api/usage/rates":
             s = load_settings()
             s["usage_rates"] = {k: float(v) for k, v in (body.get("rates") or {}).items() if k in usage.RATES}

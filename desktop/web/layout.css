@@ -120,3 +120,13 @@
 /* public (user) version: read-only — no pulls, no schedule, no keys, no making scripts / audio / video */
 html[data-public] #ab-sched, html[data-public] #ab-refresh, html[data-public] #ab-keybtn, html[data-public] #ab-epkeys, html[data-public] #ab-sched-panel,
 html[data-public] .flow-chips, html[data-public] #moves .lx-bar, html[data-public] #moves .lx-check, html[data-public] .lx-nav-foot { display: none !important; }
+
+/* Featured videos */
+.fv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin-top: 12px; }
+.fv-item { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.fv-item video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; }
+.fv-item figcaption { display: flex; flex-direction: column; gap: 2px; }
+.fv-pick { border: 1px solid var(--line, #333); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+.fv-list { display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow: auto; margin: 6px 0; }
+.fv-row { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+.fv-actions { display: flex; gap: 8px; align-items: center; }

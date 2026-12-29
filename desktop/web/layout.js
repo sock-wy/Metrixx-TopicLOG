@@ -411,10 +411,52 @@
     }
   }
   addAsk(); setTimeout(addAsk, 3000);
+  // ------------------------------------------------------------------ Featured videos: the standardized MP4s picked in the full version
+  {
+    const fv = addPage('featured', 'Featured videos', 'workbench');
+    const grid = h('div', { class: 'fv-grid' });
+    const note = h('p', { class: 'tl-note' }, PUBLIC ? 'Short MYCAST videos on topics from the log: the move, the data behind it and what to watch.'
+      : 'These videos show in the public version, in this order. Choose videos… changes them.');
+    const pick = h('div', { class: 'fv-pick', hidden: true });
+    const card = h('div', { class: 'tl-card' }, h('div', { class: 'lx-head' }, h('h3', null, 'Featured videos'),
+      PUBLIC ? null : h('button', { type: 'button', class: 'btn', onclick: () => { pick.hidden = !pick.hidden; if (!pick.hidden) drawPick(); } }, 'Choose videos…')),
+      note, pick, grid);
+    fv.append(card);
+    let data = { items: [], ids: [], available: [] };
+    const draw = () => {
+      grid.replaceChildren(...(data.items.length ? data.items.map((it) => h('figure', { class: 'fv-item' },
+        h('video', { controls: '', preload: 'none', playsinline: '', src: it.url, poster: it.poster || undefined }),
+        h('figcaption', null, h('b', null, it.title), h('span', { class: 'tl-note' }, [it.topic, it.date].filter(Boolean).join(' · ')))))
+        : [h('p', { class: 'tl-note' }, 'No featured videos yet.')]));
+    };
+    const drawPick = () => {
+      const chosen = [...data.ids];
+      const list = h('div', { class: 'fv-list' });
+      const row = (v) => {
+        const cb = h('input', { type: 'checkbox' }); cb.checked = chosen.includes(v.id);
+        cb.addEventListener('change', () => { const i = chosen.indexOf(v.id); if (cb.checked && i < 0) chosen.push(v.id); if (!cb.checked && i >= 0) chosen.splice(i, 1); });
+        return h('label', { class: 'fv-row' }, cb, h('span', null, v.title), h('span', { class: 'tl-note' }, v.date));
+      };
+      list.append(...data.available.map(row));
+      const msg = h('span', { class: 'tl-note' });
+      const save = h('button', { type: 'button', class: 'btn primary', onclick: async () => {
+        msg.textContent = 'Saving…';
+        try {
+          const r = await fetch('/api/showcase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: chosen }) });
+          const j = await r.json(); if (j.error) throw new Error(j.error);
+          data = j; draw(); pick.hidden = true;
+        } catch (e) { msg.textContent = e.message; }
+      } }, 'Save');
+      pick.replaceChildren(h('p', { class: 'tl-note' }, 'Tick the finished MP4s to feature (ticked order = shown order).'), list,
+        h('div', { class: 'fv-actions' }, save, h('button', { type: 'button', class: 'btn', onclick: () => { pick.hidden = true; } }, 'Cancel'), msg));
+    };
+    fetch('/api/showcase').then((r) => r.json()).then((j) => { if (!j.error) { data = j; draw(); } }).catch(() => {});
+  }
   // ------------------------------------------------------------------ public (user) version: drop everything that makes content or costs money
   if (PUBLIC) {
     document.querySelectorAll('.tl-tab[data-group="apps"], .tl-group[data-group="apps"]').forEach((e) => e.remove());
     for (const id of ['tab-usage', 'tab-runs', 'tab-raw', 'tab-card', 'tab-epkeys']) { const t = $(id); if (t) t.remove(); }
+    const fvTab = $('tab-featured'); if (fvTab) { fvTab.parentNode.prepend(fvTab); if (!location.hash || location.hash === '#featured') fvTab.click(); }
     const first = tabs.querySelector('.tl-tab[data-group="workbench"], .tl-tab'); if (first && !tabs.querySelector('.tl-tab[aria-selected="true"]')) first.click();
   }
 })();

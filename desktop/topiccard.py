@@ -360,7 +360,7 @@ footer{{background:var(--cover);color:var(--muted);font-size:12.5px;border-top:1
 <dt>Rank and score</dt><dd>{_e(gl.get('score') or 'A weighted mean of the topic’s percentiles this pull; rank 1 is the strongest candidate for the day’s episode.')}</dd>
 <dt>Attention vs normal</dt><dd>{_e(gl.get('attention_vs_normal') or INPUTS[0][2])}</dd>
 <dt>Move in typical days</dt><dd>{_e(gl.get('move_in_sigmas') or INPUTS[3][2])}</dd>
-<dt>Pick of record</dt><dd>The afternoon pull (16:15 ET) is the pick of record; earlier pulls are previews.</dd>
+<dt>Pick of record</dt><dd>The 5 PM CT pull (18:00 ET) is the pick of record; earlier pulls are previews.</dd>
 </dl></section>
 </div></main>
 <footer class="band"><div class="wrap"><b>Topic card · {_e(c['topic'])} · {_e(c['run_et'])} ET</b><br>{_e(DISCLAIMER)} Not a registered investment adviser or broker-dealer.<br>

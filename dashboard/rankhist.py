@@ -64,8 +64,9 @@ def to_ct(run_ts: str) -> str:
 def record_threshold(day: str) -> int:
     """Minutes after midnight ET from which a pull counts as the day's pick of record.
 
-    15:00 ET until Nov 2 (the old 15:00 slot), 16:10 ET from Nov 3 (the 16:15 ET = 15:15 CT slot)."""
-    return 15 * 60 if day < "2026-11-03" else 16 * 60 + 10
+    15:00 ET until Nov 2 (the old 15:00 slot), 16:10 ET from Nov 3 (the 16:15 ET = 15:15 CT slot),
+    17:55 ET from Dec 30 (the 18:00 ET = 17:00 CT slot)."""
+    return 15 * 60 if day < "2026-11-03" else 16 * 60 + 10 if day < "2026-12-30" else 17 * 60 + 55
 
 
 def is_record_time(run_et: str) -> bool:

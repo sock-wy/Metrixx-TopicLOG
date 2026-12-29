@@ -56,7 +56,7 @@ ADANOS = "https://api.adanos.org"
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/spark"
 YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/"
 UA = {"User-Agent": "Mozilla/5.0 (Metrixx TopicLog dashboard)"}
-PULL_HOURS_ET = [7, 16.25]  # 07:00 and 16:15 ET since Nov 3 (07/15/23 from Oct 26, every 3 h before)
+PULL_HOURS_ET = [6, 18]  # 05:00 and 17:00 CT since Dec 30; 07:00 and 16:15 ET since Nov 3 (07/15/23 from Oct 26, every 3 h before)
 HISTORY_DAYS, DAILY_DAYS, ADANOS_DAYS = 10, 45, 10
 STOCK_PLATFORMS = ("reddit", "x", "news")
 TICKER_ALIAS = {"GOOG": "GOOGL", "BRK/B": "BRK.B", "BRK-B": "BRK.B"}
@@ -902,7 +902,7 @@ def run(state: pathlib.Path, out: pathlib.Path, adanos_key=None, now=None, keys=
                      momentum_pct=r["momentum_pct"], k_vol=r["k_vol"], k_oi=r["k_oi"], p_vol=r["p_vol"], p_oi=r["p_oi"],
                      gate=r["gate"]) for r in out_rows]
     d = today.isoformat()
-    # first pull at or after the pick-of-record time is the day's pick: 16:15 ET = 15:15 CT since Nov 3 (15:00 ET before)
+    # first pull at or after the pick-of-record time is the day's pick: 18:00 ET = 17:00 CT since Dec 30 (see rankhist.record_threshold)
     if rankhist.is_record_time(now_et.strftime("%Y-%m-%d %H:%M")) and not any(r["date"] == d for r in daily):
         daily += [dict(date=d, **{k_: r.get(k_) for k_ in ("rank", "pick_rank", "pick_score", "pick_tier", "topic", "name", "asset_class", "tier", "gate", "demand_score",
                                                           "momentum_pct", "momentum_rank", "k_vol", "p_vol", "abnormal_move", "chg_24h")})

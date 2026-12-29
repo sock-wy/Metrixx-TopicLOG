@@ -55,7 +55,7 @@
   const chipsT = h('div', { class: 'st-chips', role: 'group', 'aria-label': 'Story types' });
   const runMsg = h('span', { class: 'tl-note' });
   const autoSel = h('select', { 'aria-label': 'Automatic rerank', onchange: async () => { try { await api('auto', { mode: autoSel.value }); } catch (e) { runMsg.textContent = e.message; } } },
-    h('option', { value: 'record' }, 'Auto: after the 15:15 pull'), h('option', { value: 'all' }, 'Auto: after every pull'), h('option', { value: 'off' }, 'Auto: off'));
+    h('option', { value: 'record' }, 'Auto: after the 17:00 pull'), h('option', { value: 'all' }, 'Auto: after every pull'), h('option', { value: 'off' }, 'Auto: off'));
   const rerankBtn = h('button', { type: 'button', class: 'btn primary', onclick: async () => {
     rerankBtn.disabled = true; runMsg.textContent = 'Claude is reading the whole pull…';
     try { await api('rerank', { asset_classes: [...sel.asset_classes], types: [...sel.types] }); load(); } catch (e) { runMsg.textContent = e.message; rerankBtn.disabled = false; }
@@ -138,7 +138,7 @@
     rerankBtn.disabled = busy.includes('rerank') || !D.has_key;
     runMsg.textContent = !D.has_key ? 'Add the Anthropic key with Episode keys… in the app bar to use Stories.'
       : busy.includes('rerank') ? 'Claude is reading the whole pull… (about a minute)'
-      : lastR ? (lastR.status === 'error' ? 'Last rerank stopped: ' + lastR.error : `Last rerank ${new Date(lastR.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (${lastR.trigger}) · pull ${lastR.pull || ''}`) : 'No rerank yet. Rerank now, or wait for the 15:15 pull.';
+      : lastR ? (lastR.status === 'error' ? 'Last rerank stopped: ' + lastR.error : `Last rerank ${new Date(lastR.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (${lastR.trigger}) · pull ${lastR.pull || ''}`) : 'No rerank yet. Rerank now, or wait for the 17:00 pull.';
     if (view === 'tickers') view = 'stories';
     if (view === 'ideas') {
       const ideas = D.stories.filter((s) => s.source === 'idea');

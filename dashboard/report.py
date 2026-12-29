@@ -149,7 +149,7 @@ def _xlsx(t, path):
     ch_ = t["changes"]
     band(ws, "Topic Log ranking", f"Pull {t['run_ct']} CT ({t['run_et']} ET)", 12)
     lines = [f"History: {ch_.get('pulls', 0)} pulls over {ch_.get('days', 0)} days, {ch_.get('first_et', '')} to {ch_.get('last_et', '')} ET.",
-             "Ranking of record: pick rank (w2). The afternoon pull (16:15 ET) is the pick of record; earlier pulls are previews.",
+             "Ranking of record: pick rank (w2). The 5 PM CT pull (18:00 ET) is the pick of record; earlier pulls are previews.",
              "Rank changes compare the top 10. Each tab is one view of this pull."]
     for k, line in enumerate(lines, 5):
         ws.cell(row=k, column=1, value=line).font = F(size=10.5)
