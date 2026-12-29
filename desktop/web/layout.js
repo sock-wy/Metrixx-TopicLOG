@@ -456,9 +456,12 @@
   fetch('/api/status').then((r) => r.json()).then((st) => {
     if (!st.server) return;
     const prev = document.documentElement.dataset.preview === '1';
-    if (prev) document.body.prepend(h('div', { class: 'tl-preview' }, h('b', null, 'Public version preview'),
-      h('span', null, 'This is what the public password sees.'), h('a', { class: 'btn', href: '/?view=full' }, 'Back to full version')));
-    else if (!PUBLIC) document.body.append(h('a', { class: 'tl-viewpub btn', href: '/?view=public', title: 'See Topic Log as the public password sees it' }, 'View as public'));
+    if (!prev && PUBLIC) return;  // the real public password: no switch
+    const sw = h('div', { class: 'lx-view' + (prev ? ' on' : '') },
+      prev ? h('p', { class: 'lx-view-t' }, 'Viewing the public version') : null,
+      h('a', { class: 'lx-view-btn', href: prev ? '/?view=full' : '/?view=public' }, prev ? '← Back to full version' : 'View as public'));
+    const put = () => { const nav = document.querySelector('.lx-side .lx-nav'); if (nav) { nav.after(sw); return true; } return false; };
+    if (!put()) { let n = 0; const t = setInterval(() => { if (put() || ++n > 40) { clearInterval(t); if (!sw.isConnected) document.body.append(sw); } }, 100); }
   }).catch(() => {});
   // ------------------------------------------------------------------ public (user) version: drop everything that makes content or costs money
   if (PUBLIC) {
