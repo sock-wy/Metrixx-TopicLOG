@@ -452,6 +452,14 @@
     };
     fetch('/api/showcase').then((r) => r.json()).then((j) => { if (!j.error) { data = j; draw(); } }).catch(() => {});
   }
+  // ------------------------------------------------------------------ full version: one click to see the public version, and back
+  fetch('/api/status').then((r) => r.json()).then((st) => {
+    if (!st.server) return;
+    const prev = document.documentElement.dataset.preview === '1';
+    if (prev) document.body.prepend(h('div', { class: 'tl-preview' }, h('b', null, 'Public version preview'),
+      h('span', null, 'This is what the public password sees.'), h('a', { class: 'btn', href: '/?view=full' }, 'Back to full version')));
+    else if (!PUBLIC) document.body.append(h('a', { class: 'tl-viewpub btn', href: '/?view=public', title: 'See Topic Log as the public password sees it' }, 'View as public'));
+  }).catch(() => {});
   // ------------------------------------------------------------------ public (user) version: drop everything that makes content or costs money
   if (PUBLIC) {
     document.querySelectorAll('.tl-tab[data-group="apps"], .tl-group[data-group="apps"]').forEach((e) => e.remove());

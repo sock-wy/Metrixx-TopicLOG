@@ -484,7 +484,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _authed(self):
         """Server mode: HTTP Basic auth (any user name). TOPICLOG_PASSWORD opens everything; TOPICLOG_PUBLIC_PASSWORD opens the public version."""
-        self.role = "admin"
+        self.role, self.preview = "admin", False
         if not PASSWORD or self.path == "/api/health":
             return True
         import base64
@@ -495,6 +495,9 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception:
             pw = ""
         if hmac.compare_digest(pw.encode(), PASSWORD.encode()):
+            # full version previewing the public one (cookie set by /?view=public): same rules as the public password
+            if "tl_view=public" in (self.headers.get("Cookie") or "") and not self.path.startswith("/?view="):
+                self.role, self.preview = "public", True
             return True
         if PUBLIC_PASSWORD and hmac.compare_digest(pw.encode(), PUBLIC_PASSWORD.encode()):
             self.role = "public"
@@ -1249,6 +1252,13 @@ class Handler(SimpleHTTPRequestHandler):
             return self._watch()
         if not self._authed():
             return
+        if self.path in ("/?view=public", "/?view=full") and self.role == "admin":  # switch the full version's view, then reload
+            self.send_response(302)
+            self.send_header("Location", "/")
+            self.send_header("Set-Cookie", "tl_view=public; Path=/; SameSite=Lax" if self.path.endswith("public") else "tl_view=; Path=/; Max-Age=0; SameSite=Lax")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self._public() and self.path.split("?")[0].startswith(PUBLIC_GET_DENY):
             return self._json({"error": "not in the public version"}, 403)
         if self.path.split("?")[0] == "/api/showcase":  # Featured videos: the MP4s chosen in the full version (both versions read this)
@@ -1339,7 +1349,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "not in this edition"}, 404)
             return self._story_get(self.path.split("?")[0][len("/api/story/"):])
         if self.path.split("?")[0] in ("/", "/index.html") and self._public():
-            b = (WEB / "index.html").read_text(encoding="utf-8").replace('<html lang="en">', '<html lang="en" data-edition="customer" data-public="1">', 1).encode()
+            b = (WEB / "index.html").read_text(encoding="utf-8").replace('<html lang="en">', '<html lang="en" data-edition="customer" data-public="1"' + (' data-preview="1"' if self.preview else '') + '>', 1).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
