@@ -53,16 +53,23 @@
     colors: ['#3b6fd8', '#d0753a', '#2f9e7a', '#9a5bd1', '#c9a227', '#d0507a', '#4aa3c7', '#7c8a3a'],
     refresh() { load(); },
   };
+  // First the data the first screen needs, then the history files (big, used on later pages); the page draws as each one lands,
+  // so a slow connection (e.g. from China) shows the ranking first instead of waiting for everything.
+  const FIRST = ['topic_log', 'runs', 'rank_changes'];
+  const LATER = ['score_history', 'adanos_daily', 'daily_log', 'events', 'venue_appendix', 'symbol_appendix'];
+  async function one(id) {
+    try {
+      const r = await fetch('/api/data/' + id, { cache: 'no-store' });
+      const d = await r.json();
+      store[id] = { status: 'ok', data: Array.isArray(d) ? d : (d.rows || d.data || []) };
+    } catch (e) { store[id] = { status: 'error', data: [], message: String(e) }; }
+    notify();
+  }
   async function load() {
     for (const id of IDS) if (store[id] && store[id].status === 'ok') store[id].refreshing = true;
-    await Promise.all(IDS.map(async (id) => {
-      try {
-        const r = await fetch('/api/data/' + id, { cache: 'no-store' });
-        const d = await r.json();
-        store[id] = { status: 'ok', data: Array.isArray(d) ? d : (d.rows || d.data || []) };
-      } catch (e) { store[id] = { status: 'error', data: [], message: String(e) }; }
-    }));
-    notify();
+    await Promise.all(FIRST.map(one));
+    await Promise.all(IDS.filter((id) => !FIRST.includes(id) && !LATER.includes(id)).map(one));
+    await Promise.all(LATER.map(one));
   }
   window.TLDATA = { load };
   let w = 0;

@@ -1276,6 +1276,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "unknown dataset"}, 404)
             p = DATA / f"{name}.json"
             b = p.read_bytes() if p.exists() else b"[]"
+            if name == "daily_log" and len(b) > 200_000:  # the page shows each day's top 5 only: send the top 10 (40k rows -> a few hundred)
+                try:
+                    rk = lambda r: r.get("pick_rank") if "pick_rank" in r else r.get("w1_rank") if "w1_rank" in r else r.get("rank")
+                    b = json.dumps([r for r in json.loads(b) if (rk(r) or 999) <= 10]).encode()
+                except Exception:
+                    pass
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
