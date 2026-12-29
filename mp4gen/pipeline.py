@@ -86,6 +86,12 @@ def prepare(job: pathlib.Path, keys: dict, digest: dict | None = None, note: str
             write_json(job / "words.json", a)
             _step(job, "align", "done", f"{a['matched']} of {a['total']} words matched · {a['duration']:.0f} s")
         a = read_json(job / "words.json")
+        if "repaired" not in a:  # words.json from before Dec 29: fix a bad alignment once, keep the original beside it
+            fixed = align.repair(a)
+            if fixed is not a:
+                write_json(job / "words.orig.json", a)
+                write_json(job / "words.json", fixed)
+            a = fixed
         if (_state(job).get("steps", {}).get("align") or {}).get("status") != "done":
             _step(job, "align", "done", f"{a['matched']} of {a['total']} words matched · {a['duration']:.0f} s")
         _step(job, "plan", "running")
@@ -154,7 +160,7 @@ def finish(job: pathlib.Path, keys: dict, progress=None) -> pathlib.Path | None:
     """Steps 5-6 after review: timeline, upload, render, download."""
     try:
         _set(job, status="rendering", error=None)
-        p, a = read_json(job / "plan.json"), read_json(job / "words.json")
+        p, a = read_json(job / "plan.json"), align.repair(read_json(job / "words.json"))  # repair: also for jobs aligned before Dec 29
         imgs = [job / "charts" / f"scene_{i + 1:02d}.png" for i in range(len(p["scenes"]))]
         _step(job, "upload", "running")
         cache = job / "uploads.json"

@@ -54,8 +54,67 @@ def words_on_script(script: str, spoken: list) -> dict:
             W[k]["s"] = round(t0 + (t1 - t0) * (k - i) / (j - i), 3)
             W[k]["e"] = round(t0 + (t1 - t0) * (k - i + 1) / (j - i), 3)
         i = j
-    return {"words": W, "paragraphs": paras, "duration": round(max(end, W[-1]["e"]) + 0.6, 2),
-            "matched": matched, "total": n}
+    return repair({"words": W, "paragraphs": paras, "duration": round(max(end, W[-1]["e"]) + 0.6, 2),
+                   "matched": matched, "total": n})
+
+
+def repair(a: dict) -> dict:
+    """Fix a bad forced alignment (ElevenLabs sometimes stacks dozens of words on one instant and leaves long silent holes).
+
+    Keep as anchors the longest run of words whose timing implies a believable speaking rate between neighbours
+    (no faster than ~1.9x the clip's average, and no long stretch slower than ~0.35x), then spread every other word
+    between its anchors by length. A good alignment comes back unchanged."""
+    W, dur = a.get("words") or [], float(a.get("duration") or 0)
+    n = len(W)
+    if n < 3 or dur <= 0:
+        return a
+    avg = n / dur
+    hi, lo = avg * 1.9, avg * 0.35
+    cand = [k for k in range(n) if W[k]["e"] - W[k]["s"] >= 0.04]
+
+    def ok(i, ti, j, tj):  # anchors i < j starting at ti, tj
+        span, cnt = tj - ti, j - i
+        if span <= 0:
+            return False
+        r = cnt / span
+        if span < 1.5:  # a few neighbouring words: only rule out a pile-up
+            return r <= 8
+        return r <= hi and (span <= 4.0 or r >= lo)
+    # longest chain of anchors, with a virtual start (index -1, 0 s) and end (index n, duration)
+    pts = [(-1, 0.0, 0.0)] + [(k, W[k]["s"], W[k]["e"]) for k in cand]
+    best, prev = [0] * len(pts), [-1] * len(pts)
+    best[0] = 1
+    for b in range(1, len(pts)):
+        kb, sb, _ = pts[b]
+        for c in range(b - 1, max(-1, b - 400), -1):
+            if best[c] and best[c] + 1 > best[b] and ok(pts[c][0], pts[c][1], kb, sb):
+                best[b], prev[b] = best[c] + 1, c
+    end = max(range(len(pts)), key=lambda b: (best[b] if best[b] and ok(pts[b][0], pts[b][1], n, dur) else 0, -b))
+    keep, b = set(), end
+    while b > 0:
+        keep.add(pts[b][0])
+        b = prev[b]
+    if len(keep) == len(cand) and all(W[k]["s"] >= W[k - 1]["s"] for k in range(1, n)):
+        return a
+    out = [dict(w) for w in W]
+    i = 0
+    while i < n:
+        if i in keep:
+            i += 1
+            continue
+        j = i
+        while j < n and j not in keep:
+            j += 1
+        t0 = out[i - 1]["e"] if i else 0.0
+        t1 = out[j]["s"] if j < n else dur - 0.6
+        weights = [len(out[k]["t"]) + 2 for k in range(i, j)]
+        tot, acc = sum(weights), 0
+        for k, wgt in zip(range(i, j), weights):
+            out[k]["s"] = round(t0 + (t1 - t0) * acc / tot, 3)
+            acc += wgt
+            out[k]["e"] = round(t0 + (t1 - t0) * acc / tot - 0.02, 3)
+        i = j
+    return dict(a, words=out, repaired=n - len(keep))
 
 
 def find(words: list, phrase: str, after: float = 0.0):

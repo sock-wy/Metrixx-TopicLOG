@@ -47,6 +47,7 @@ def captions(words: list, until: float) -> list:
         if k + 1 < len(chunks):
             nx = chunks[k + 1][0]["s"]
             e = nx if nx - e < 1.0 else max(e, s + 0.9)
+        e = max(e, s + 0.3)  # never a zero or negative caption (Shotstack rejects length < 0)
         caps.append((round(s, 2), round(e, 2), " ".join(x["t"] for x in c)))
     return caps
 
@@ -67,7 +68,7 @@ def build(plan: dict, aligned: dict, image_urls: list, voice_url: str) -> tuple[
     capclips = [{"asset": {"type": "rich-text", "text": c, "font": {"family": INTER, "size": 40, "weight": "600", "color": "#FFFFFF"},
                            "style": {"lineHeight": 1.2}, "align": {"horizontal": "center", "vertical": "middle"},
                            "background": {"color": "#000000", "opacity": 0.55, "borderRadius": 10}},
-                 "start": s, "length": round(e - s - 0.01, 2), "width": 1560, "height": 110, "position": "topLeft",
+                 "start": s, "length": max(0.29, round(e - s - 0.01, 2)), "width": 1560, "height": 110, "position": "topLeft",
                  "offset": {"x": round(180 / 1920, 4), "y": round(-868 / 1080, 4)}} for s, e, c in caps]
     footer = {"asset": {"type": "rich-text", "text": "MYCAST · metrixx.ai · Education only, not investment advice",
                         "font": {"family": INTER, "size": 24, "weight": "500", "color": "#FFFFFF", "opacity": 0.8},
