@@ -132,7 +132,7 @@
       window.TLStories.idea(ms.map((m) => `${m.topic}${m.name ? ' (' + m.name + ')' : ''}: ${pct(m.chg)}, ${fx(m.z, 1, 'σ')}, volume ${fx(m.vol, 1, '×')}, attention ${fx(m.att, 1, '×')}`).join('\n') + '\n— ', { topic: ms[0].topic, move: ms[0] }); } }, '+ Idea'),
     script: h('button', { type: 'button', class: 'btn primary', title: 'Write the script for the first ticked move', onclick: () => { const m = mvPicked()[0]; if (m) open.script(m.topic, stepsFor(m.topic, mvItems).script); } }, 'Generate script'),
   };
-  const mvBar = h('div', { class: 'lx-bar' }, mvCount, h('span', { class: 'lx-sp' }), mvBtns.card, mvBtns.idea, mvBtns.script);
+  const mvBar = h('div', { class: 'lx-bar' }, mvCount, h('span', { class: 'lx-sp' }), mvBtns.card, mvBtns.idea, window.TLLength.make(), mvBtns.script);
   const mvPicked = () => mvRows.filter((m) => mvSel.has(m.topic));
   function mvPaint() {
     const n = mvPicked().length;

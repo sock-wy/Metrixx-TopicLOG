@@ -216,7 +216,7 @@
     idea: h('button', { type: 'button', class: 'btn', title: 'Start an idea from these stories', onclick: () => { const p = picked(); if (p.length && window.TLStories) window.TLStories.idea(p.map((s) => `${s.label}: ${s.headline || ''}`).join('\n') + '\n— '); } }, '+ Idea'),
     script: h('button', { type: 'button', class: 'btn primary', title: 'Claude writes the script; it opens in Studio', onclick: genScript }, 'Generate script'),
   };
-  const ssBar = h('div', { class: 'lx-bar' }, ssCount, h('span', { class: 'lx-sp' }), ssBtns.card, ssBtns.idea, ssBtns.script);
+  const ssBar = h('div', { class: 'lx-bar' }, ssCount, h('span', { class: 'lx-sp' }), ssBtns.card, ssBtns.idea, window.TLLength.make(), ssBtns.script);
   const ss2nd = h('div', { class: 'tl-card lx-ss' },
     h('div', { class: 'lx-head' }, h('h3', null, 'Second screen'), ssMeta,
       h('button', { type: 'button', class: 'lx-link', onclick: () => { const t = $('tab-stories'); if (t) t.click(); } }, 'All stories →')),
@@ -245,7 +245,7 @@
     if (s.episode_id) { window.TLStudio && window.TLStudio.open(s.id); return; }
     ss.busy = true; ss.msg = 'Claude is drafting the script…'; paintBar();
     try {
-      const r = await fetch(`/api/story/${s.id}/script`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const r = await fetch(`/api/story/${s.id}/script`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ minutes: window.TLLength.get() }) });
       const j = await r.json(); if (j.error) throw new Error(j.error);
       ss.msg = ''; window.TLStudio && window.TLStudio.open(s.id);
     } catch (e) { ss.msg = e.message; }

@@ -1152,7 +1152,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"auto": s["story_auto"]})
             sid, _, act = rest.partition("/")
             if act == "script":
-                return self._json({"episode": stories.script(sid, body.get("style"))})
+                return self._json({"episode": stories.script(sid, body.get("style"), body.get("minutes"))})
             if act == "status":
                 return self._json(stories.update(sid, status=body.get("status") if body.get("status") in ("new", "dismissed") else None))
             if act == "pdf":
@@ -1190,7 +1190,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _ep_post(self, rest, body):
         try:
             if rest == "new":
-                return self._json({"id": episode.new(body.get("topic") or None, body.get("style") or "market")})
+                return self._json({"id": episode.new(body.get("topic") or None, body.get("style") or "market", minutes=body.get("minutes"))})
             if rest == "paste":  # a script written elsewhere (e.g. Jim's): no Claude draft, straight to review -> audio
                 eid = episode.new_pasted(body.get("title"), body.get("script"), body.get("topic") or None)
                 ep = episode.load(eid)

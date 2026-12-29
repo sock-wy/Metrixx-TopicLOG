@@ -220,7 +220,10 @@ def _first_message(ep, d):
                 f"Set \"topic\" in your JSON to {st.get('label')!r}.\nStory card:\n" + json.dumps(
                     {k: st.get(k) for k in ("label", "tickers", "keywords", "asset_classes", "type", "headline", "analysis", "evidence", "format")},
                     ensure_ascii=False))
-    return (f"Episode date: {ep['date']} (US Eastern).\n{pick}\n"
+    m = ep.get("minutes")
+    length = (f"Target length: {m:g} minute{'s' if m != 1 else ''}, about {round(m * 140)} spoken words. This replaces the word count in "
+              "STRUCTURE: keep the same parts in the same order, and make each part shorter or longer to fit.\n") if m else ""
+    return (f"Episode date: {ep['date']} (US Eastern).\n{pick}\n{length}"
             f"Digest from the pull of {(d.get('run') or {}).get('run_et')} ET:\n\n" + json.dumps(d, ensure_ascii=False))
 
 
@@ -252,8 +255,19 @@ def _run(eid, fn):
     threading.Thread(target=work, daemon=True).start()
 
 
-def new(topic=None, style="market", story=None):
+LENGTHS = (1, 2, 3, 4.5, 6, 8, 10)  # minutes offered by the Length picker; 4.5 is the prompts' own default (550-650 words)
+
+
+def _minutes(m):
+    try:
+        return min(15.0, max(1.0, float(m))) if m not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def new(topic=None, style="market", story=None, minutes=None):
     style = style if style in STYLES else "market"
+    minutes = _minutes(minutes)
     d = digest()
     if not d:
         raise RuntimeError("No digest yet. Pull first (the digest comes with every pull).")
@@ -265,7 +279,8 @@ def new(topic=None, style="market", story=None):
     eid = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + ("-" + re.sub(r"[^A-Za-z0-9]", "", topic)[:12] if topic else "")
     name = next((t.get("name") for t in d.get("top", []) if t.get("topic") == topic), None)
     ep = {"id": eid, "created": now(), "date": et.strftime("%Y-%m-%d"), "topic": topic, "name": name,
-          "run": d.get("run"), "status": "draft", "versions": [], "messages": None, "error": None, "style": style}
+          "run": d.get("run"), "status": "draft", "versions": [], "messages": None, "error": None, "style": style,
+          "minutes": minutes}
     if story:
         ep.update(story={k: story.get(k) for k in ("id", "label", "tickers", "keywords", "asset_classes", "type", "headline", "analysis", "evidence", "format")},
                   title=story.get("label"))

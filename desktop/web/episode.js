@@ -87,7 +87,7 @@
     dBtn.disabled = false; refresh();
   } }, 'Write the script');
   const ways = {
-    topic: ['From a topic', h('div', null, h('div', { class: 'ep-new' }, pick, styleSel, draftBtn), h('p', { class: 'tl-note' }, newMsg),
+    topic: ['From a topic', h('div', null, h('div', { class: 'ep-new' }, pick, styleSel, window.TLLength.make(), draftBtn), h('p', { class: 'tl-note' }, newMsg),
       h('p', { class: 'tl-note' }, 'Market angle: what moved, why, what to watch. Teaching moment: the story as a worked example of one concept.'))],
     doc: ['From HTML / PDF', h('div', null, h('div', { class: 'ep-new' }, h('label', { class: 'drop' }, dFile), dTitle),
       h('div', { class: 'ep-new' }, h('label', null, dMin, ' minutes'), dNotes, h('label', { class: 'chk' }, dWeb, ' Claude may search the web')),
@@ -146,7 +146,7 @@
   draftBtn.addEventListener('click', async () => {
     if (!guard()) return;
     draftBtn.disabled = true;
-    try { const r = await api('new', { topic: pick.value || null, style: styleSel.value }); dirty = false; await open(r.id); } catch (e) { newMsg.textContent = e.message; }
+    try { const r = await api('new', { topic: pick.value || null, style: styleSel.value, minutes: window.TLLength.get() }); dirty = false; await open(r.id); } catch (e) { newMsg.textContent = e.message; }
     draftBtn.disabled = false; refresh();
   });
 
@@ -306,7 +306,7 @@
       show();
       if (!guard()) return;
       newMsg.textContent = `Drafting a script for ${topic}…`;
-      try { const r = await api('new', { topic, style: style || 'market' }); dirty = false; await open(r.id); newMsg.textContent = ''; } catch (e) { newMsg.textContent = e.message; }
+      try { const r = await api('new', { topic, style: style || 'market', minutes: window.TLLength.get() }); dirty = false; await open(r.id); newMsg.textContent = ''; } catch (e) { newMsg.textContent = e.message; }
       refresh();
     },
   };

@@ -373,7 +373,7 @@ def auto_after_pull(is_record, mode="record"):
 
 
 # ------------------------------------------------------------------ production
-def script(sid, style=None):
+def script(sid, style=None, minutes=None):
     """Draft a script for a story: an ordinary episode that carries the card."""
     s = get(sid)
     if not s:
@@ -385,7 +385,7 @@ def script(sid, style=None):
         except Exception:
             pass
     style = style or ("teaching" if s.get("type") == "Teaching moment" else "market")
-    eid = episode.new(s["tickers"][0] if s.get("tickers") else None, style, story=s)
+    eid = episode.new(s["tickers"][0] if s.get("tickers") else None, style, story=s, minutes=minutes)
     update(sid, episode_id=eid, status="scripted")
     return eid
 

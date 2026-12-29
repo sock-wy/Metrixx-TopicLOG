@@ -225,7 +225,7 @@
     const has = { script: !!s.episode_id, approved: ['approved', 'audio'].includes(st) || ['approved', 'audio', 'video', 'published'].includes(s.status), audio: st === 'audio' || ['audio', 'video', 'published'].includes(s.status), video: ['video', 'published'].includes(s.status) };
     const step = (n, label, done, btn, note) => h('div', { class: 'sd-step' + (done ? ' done' : '') }, h('span', { class: 'sd-n' }, done ? '✓' : String(n)), h('div', null, h('b', null, label), note ? h('p', { class: 'tl-note' }, note) : null), btn);
     put(stepsBox,
-      step(1, 'Script', has.script, has.script ? null : h('button', { type: 'button', class: 'btn primary', onclick: writeScript }, 'Write script'), has.script ? (has.approved ? 'Approved' : 'Review and approve it below') : 'Claude drafts it from the card and the pull (with web search)'),
+      step(1, 'Script', has.script, has.script ? null : h('span', { class: 'sd-len' }, window.TLLength.make(), h('button', { type: 'button', class: 'btn primary', onclick: writeScript }, 'Write script')), has.script ? (has.approved ? 'Approved' : 'Review and approve it below') : 'Claude drafts it from the card and the pull (with web search)'),
       step(2, 'MP3', has.audio, null, has.audio ? 'Ready' : has.approved ? 'Press Make audio in the script below' : 'After the script is approved'),
       step(3, 'MP4', has.video, h('button', { type: 'button', class: 'btn' + (s.format === 'MP4' ? ' primary' : ''), disabled: !has.audio || null, onclick: makeVideo }, has.video ? 'Open video' : 'Make MP4'), has.video || !window.TLChartPick ? 'Chart scenes over the MP3 (Video)' : h('span', { class: 'cp-inline' }, 'Charts:', window.TLChartPick.make())),
       step(4, 'PDF', false, h('button', { type: 'button', class: 'btn' + (s.format === 'PDF' ? ' primary' : ''), onclick: makePdf }, 'PDF card'), 'One page: the card and its evidence'),
@@ -233,7 +233,7 @@
   }
   async function writeScript() {
     outMsg.textContent = 'Claude is drafting the script…';
-    try { const r = await api(cur + '/script', {}); curStory = await api(cur); await window.TLEpisode.mount(scriptBox, r.episode); outMsg.textContent = ''; drawSteps(curStory, window.TLEpisode.current()); }
+    try { const r = await api(cur + '/script', { minutes: window.TLLength.get() }); curStory = await api(cur); await window.TLEpisode.mount(scriptBox, r.episode); outMsg.textContent = ''; drawSteps(curStory, window.TLEpisode.current()); }
     catch (e) { outMsg.textContent = e.message; }
   }
   async function makeVideo() {

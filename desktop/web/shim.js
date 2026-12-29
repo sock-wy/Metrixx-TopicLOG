@@ -75,4 +75,22 @@
   let w = 0;
   window.addEventListener('resize', () => { if (Math.abs(window.innerWidth - w) > 4) { w = window.innerWidth; notify(); } });
   load();
+
+  // Length picker for "Generate script" / "Write script": one shared choice, kept in this browser; the MP3 and MP4 follow the script
+  const LEN = [[1, '1 min'], [2, '2 min'], [3, '3 min'], [4.5, '4–5 min'], [6, '6 min'], [8, '8 min'], [10, '10 min']];
+  const getLen = () => { try { const v = parseFloat(localStorage.getItem('tl.minutes')); return LEN.some((x) => x[0] === v) ? v : 4.5; } catch (e) { return 4.5; } };
+  window.TLLength = {
+    get: getLen,
+    make() {
+      const sel = document.createElement('select');
+      sel.className = 'tl-len'; sel.title = 'Length of the script, and so of its MP3 and MP4 (about 140 words a minute)'; sel.setAttribute('aria-label', 'Script length');
+      for (const [v, l] of LEN) { const o = document.createElement('option'); o.value = String(v); o.textContent = 'Length: ' + l; sel.append(o); }
+      sel.value = String(getLen());
+      sel.addEventListener('change', () => {
+        try { localStorage.setItem('tl.minutes', sel.value); } catch (e) { /* ignore */ }
+        document.querySelectorAll('select.tl-len').forEach((x) => { if (x !== sel) x.value = sel.value; });
+      });
+      return sel;
+    },
+  };
 })();

@@ -140,3 +140,8 @@ html[data-public] .flow-chips, html[data-public] #moves .lx-bar, html[data-publi
 .lx-view.on .lx-view-btn { background: #fff; color: #2a1340; border-color: #fff; }
 .lx-view-btn:hover { filter: brightness(1.15); }
 .lx-side.mini .lx-view { display: none; }
+
+/* Length picker next to Generate script / Write script */
+select.tl-len { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: transparent; color: inherit; }
+select.tl-len option { color: #111; }
+.sd-len { display: inline-flex; gap: 6px; align-items: center; }
